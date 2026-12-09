@@ -57,15 +57,11 @@
 
   <section class="card">
     <h2>製氷機</h2>
-    <div class="row" style="justify-content:space-between">
-      <span class="big" id="iceState">-</span>
-      <span class="sub" id="iceSub"></span>
-    </div>
+    <div class="sub" id="iceSub">最後に起動：-</div>
     <div class="row" style="margin-top:12px">
       <button class="primary" id="iceOn">すぐ起動</button>
-      <button id="iceOff">電源を切る</button>
     </div>
-    <div class="sub" style="margin-top:6px">満タンになると製氷機が自分で止まります。「電源を切る」は非常用（2回押し）。</div>
+    <div class="sub" style="margin-top:6px">起動ボタンを1回押します（2回押しで確定）。満タンになると製氷機が自分で止まります。</div>
   </section>
 
   <section class="card">
@@ -190,8 +186,7 @@ function twoStep(btn, label, fn) {
   };
 }
 
-$("iceOn").onclick = () => { if (send("ICE_ON")) toast("起動を送りました"); };
-twoStep($("iceOff"), "電源を切る", () => { if (send("ICE_OFF")) toast("電源を切る命令を送りました"); });
+twoStep($("iceOn"), "すぐ起動", () => { if (send("ICE_ON")) toast("起動を送りました"); });
 $("sesLock").onclick = () => { if (send("LOCK")) toast("施錠を送りました（10秒ほど）"); };
 twoStep($("sesUnlock"), "解錠", () => { if (send("UNLOCK")) toast("解錠を送りました（10秒ほど）"); });
 
@@ -279,13 +274,7 @@ function setConn() {
 }
 function renderIce() {
   if (!ice) return;
-  $("iceState").textContent = ice.power ? "電源 入" : "電源 切";
-  $("iceState").style.color = ice.power ? "var(--on)" : "var(--text)";
-  const sub = [];
-  if (ice.lastStart) sub.push(`最後に起動 ${fmt(ice.lastStart)}（${esc(ice.lastStartBy)}）`);
-  const waitLeft = ice.wait - (ice.now ? Date.now() / 1000 - ice.now : 0);
-  if (waitLeft > 0) sub.push(`あと${Math.ceil(waitLeft / 60)}分は起動できません（保護）`);
-  $("iceSub").innerHTML = sub.join("<br>");
+  $("iceSub").innerHTML = ice.lastStart ? `最後に起動：<b>${fmt(ice.lastStart)}</b>（${esc(ice.lastStartBy)}）` : "最後に起動：-";
   if (ice.timer) {
     $("timerNow").innerHTML = `<span class="pill on">設定中</span> 起動 <b>${fmt(ice.start)}</b> → 取りに行く <b>${fmt(ice.pickup)}</b>` +
       `（${hrs(ice.lead)}時間前）<br><span class="sub">設定：${esc(ice.timerBy)}</span>`;
@@ -304,7 +293,7 @@ function renderSes() {
   $("sesSub").textContent = [`電池 ${ses.battery}%`, ses.responsive ? "" : "応答なし", r].filter(Boolean).join(" / ");
 }
 function esc(s) { return String(s ?? "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c])); }
-const CMD_JA = { ON: "リレーON", OFF: "リレーOFF", ICE_OFF: "製氷機の電源を切る", LOCK: "施錠", UNLOCK: "解錠", lock: "施錠", unlock: "解錠",
+const CMD_JA = { ON: "リレーON", OFF: "リレーOFF", LOCK: "施錠", UNLOCK: "解錠", lock: "施錠", unlock: "解錠",
   TIMER_CANCEL: "タイマー取り消し", ICE_ON: "製氷 起動" };
 function cmdJa(c) {
   if (CMD_JA[c]) return CMD_JA[c];
