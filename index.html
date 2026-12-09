@@ -79,14 +79,14 @@
       <label>分<select id="tMin"></select></label>
     </div>
     <div class="row" style="margin-top:6px">
-      <label>何時間前から動かす<input type="number" id="tLead" min="0.5" max="24" step="0.5" value="6" inputmode="decimal"></label>
+      <label>何時間前から動かす（その月の気温での目安量）<select id="tLead"></select></label>
     </div>
     <div class="sub" id="tPreview" style="margin:6px 0 10px"></div>
     <div class="row">
       <button class="primary" id="tSet">タイマー設定</button>
       <button id="tCancel">取り消し</button>
     </div>
-    <div class="sub" style="margin-top:8px">「何時間前」は季節で変える値です（前回の値を覚えます）。</div>
+    <div class="sub" style="margin-top:8px" id="estNote"></div>
   </section>
 
   <section class="card">
@@ -223,18 +223,47 @@ function pickupEpoch() {
   const [y, mo, d] = $("tDate").value.split("-").map(Number);
   return Math.floor(new Date(y, mo - 1, d, Number($("tHour").value), Number($("tMin").value)).getTime() / 1000);
 }
-function leadMin() { return Math.round(Number($("tLead").value || 6) * 60); }
+// ---- 製氷量の目安（型式が分かったらここを直す） ----
+// 仮：ホシザキ45kgクラス(IM-45SM-2)の仕様 室温20℃/水温15℃で45kg/日、室温30℃/水温25℃で39kg/日 を室温で直線補間
+const EST = { kgDayAt20: 45, kgDayAt30: 39, maxKgDay: 50, binKg: 12, bulkKgPerL: 0.55 };
+// 北九州の月平均気温（℃、平年値の目安）
+const MONTH_TEMP = [6.6, 7.4, 10.4, 15.0, 19.4, 22.9, 27.0, 28.1, 24.6, 19.5, 14.2, 9.1];
+function kgPerHour(month) {
+  const t = MONTH_TEMP[month];
+  const perDay = Math.min(EST.maxKgDay, EST.kgDayAt20 + (EST.kgDayAt30 - EST.kgDayAt20) * (t - 20) / 10);
+  return perDay / 24;
+}
+function pickMonth() { const v = $("tDate").value; return v ? Number(v.split("-")[1]) - 1 : new Date().getMonth(); }
+function fillLead() {
+  const keep = $("tLead").value || localStorage.getItem(LS + "leadMin") || "360";
+  const m = pickMonth(), rate = kgPerHour(m);
+  let html = "", fullMarked = false;
+  for (let min = 30; min <= 24 * 60; min += 30) {
+    const kg = rate * min / 60, full = kg >= EST.binKg;
+    const kgShow = Math.min(kg, EST.binKg), L = kgShow / EST.bulkKgPerL;
+    let mark = "";
+    if (full && !fullMarked) { mark = " ★満タン"; fullMarked = true; } else if (full) mark = " 満タン";
+    html += `<option value="${min}">${min / 60}時間前 … 約${kgShow.toFixed(1)}kg（約${Math.round(L)}L）${mark}</option>`;
+  }
+  $("tLead").innerHTML = html;
+  $("tLead").value = keep;
+  if (!$("tLead").value) $("tLead").value = "360";
+  const fullH = Math.ceil(EST.binKg / rate * 2) / 2;
+  $("estNote").textContent = `${m + 1}月（平均気温 約${MONTH_TEMP[m]}℃）：1時間に約${rate.toFixed(2)}kg、満タン(約${EST.binKg}kg)まで約${fullH}時間。※機種の仕様が分かるまでの仮の目安です。`;
+}
+function leadMin() { return Number($("tLead").value || 360); }
 function preview() {
   const pk = pickupEpoch(), st = pk - leadMin() * 60, now = Date.now() / 1000;
   if (pk <= now + 60) { $("tPreview").innerHTML = '<span style="color:var(--danger)">取りに行く時刻が過ぎています</span>'; return; }
   $("tPreview").textContent = `→ 起動 ${fmt(st)}　取りに行く ${fmt(pk)}` + (st <= now ? "（すぐ起動します）" : "");
 }
-for (const id of ["tDate", "tHour", "tMin", "tLead"]) $(id).oninput = preview;
+for (const id of ["tHour", "tMin", "tLead"]) $(id).oninput = preview;
+$("tDate").oninput = () => { fillLead(); preview(); };
 $("tSet").onclick = () => {
   const lead = leadMin(), pk = pickupEpoch();
   if (lead < 30) { toast("何時間前は0.5以上に"); return; }
   if (pk <= Date.now() / 1000 + 60) { toast("取りに行く時刻が過ぎています"); return; }
-  localStorage.setItem(LS + "lead", $("tLead").value);
+  localStorage.setItem(LS + "leadMin", $("tLead").value);
   localStorage.setItem(LS + "pickH", $("tHour").value);
   localStorage.setItem(LS + "pickM", $("tMin").value);
   if (send("TIMER_SET", { pickup: pk, lead })) toast("タイマーを送りました");
@@ -263,7 +292,9 @@ function renderIce() {
   } else {
     $("timerNow").textContent = "タイマーなし";
   }
-  if (!localStorage.getItem(LS + "lead") && ice.lead) { $("tLead").value = hrs(ice.lead); preview(); }
+  if (!localStorage.getItem(LS + "leadMin") && ice.lead && !renderIce.leadSet) {
+    renderIce.leadSet = true; $("tLead").value = String(Math.round(ice.lead / 30) * 30); preview();
+  }
 }
 function renderSes() {
   if (!ses) return;
@@ -328,12 +359,17 @@ $("sSave").onclick = () => {
   $("setupBox").open = false; connect();
 };
 
-if (localStorage.getItem(LS + "lead")) $("tLead").value = localStorage.getItem(LS + "lead");
 fillDates(); fillTimes();
 // 初期の日付：その時刻がまだ来ていなければ今日、過ぎていれば明日
 if (pickupEpoch() <= Date.now() / 1000 + 60) $("tDate").selectedIndex = 1;
+fillLead();
 showWho(); loadSetupForm(); preview(); setConn(); connect();
-setInterval(() => { fillDates(); preview(); if (ice) renderIce(); }, 15000);
+// 日付が変わったときだけ選択肢を作り直す（選んでいる最中に閉じないように）
+let lastDay = new Date().getDate();
+setInterval(() => {
+  if (new Date().getDate() !== lastDay) { lastDay = new Date().getDate(); fillDates(); fillLead(); }
+  preview(); if (ice) renderIce();
+}, 30000);
 </script>
 </body>
 </html>
