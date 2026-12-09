@@ -1,0 +1,326 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#0f172a">
+<title>製氷機リモコン</title>
+<style>
+  :root{--bg:#0f172a;--card:#1e293b;--line:#334155;--text:#e2e8f0;--sub:#94a3b8;--on:#22c55e;--off:#64748b;--warn:#f59e0b;--danger:#ef4444;--accent:#38bdf8}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--text);font-family:system-ui,-apple-system,"Hiragino Sans","Noto Sans JP",sans-serif;font-size:16px}
+  header{display:flex;align-items:center;justify-content:space-between;padding:12px 16px;position:sticky;top:0;background:var(--bg);border-bottom:1px solid var(--line);z-index:2}
+  header h1{font-size:18px;margin:0}
+  .badge{font-size:13px;padding:3px 10px;border-radius:999px;background:var(--off)}
+  .badge.on{background:var(--on);color:#04210f}
+  .badge.warn{background:var(--warn);color:#2a1a00}
+  main{padding:12px;max-width:560px;margin:0 auto;display:grid;gap:12px}
+  .card{background:var(--card);border-radius:14px;padding:14px}
+  .card h2{font-size:15px;margin:0 0 10px;color:var(--sub);font-weight:600}
+  .big{font-size:30px;font-weight:700}
+  .row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+  .sub{color:var(--sub);font-size:14px}
+  button{font:inherit;border:0;border-radius:10px;padding:14px 16px;background:#334155;color:var(--text);flex:1;min-width:120px;cursor:pointer}
+  button.primary{background:var(--accent);color:#04202e;font-weight:700}
+  button.danger{background:var(--danger);color:#fff;font-weight:700}
+  button.armed{outline:3px solid var(--warn)}
+  button:disabled{opacity:.45}
+  select,input{font:inherit;background:#0b1220;color:var(--text);border:1px solid var(--line);border-radius:8px;padding:10px}
+  label{display:flex;flex-direction:column;gap:4px;font-size:14px;color:var(--sub);flex:1;min-width:130px}
+  .pill{display:inline-block;padding:2px 10px;border-radius:999px;font-size:13px;background:#334155}
+  .pill.on{background:var(--on);color:#04210f}
+  ul{list-style:none;margin:0;padding:0}
+  li{padding:8px 0;border-bottom:1px solid var(--line);font-size:14px;display:flex;gap:8px}
+  li .t{color:var(--sub);white-space:nowrap}
+  li .ng{color:var(--danger)}
+  #toast{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);background:#020617;border:1px solid var(--line);padding:10px 16px;border-radius:10px;display:none;z-index:5}
+  details summary{cursor:pointer;color:var(--sub)}
+  .hide{display:none}
+</style>
+</head>
+<body>
+<header>
+  <h1>製氷機リモコン</h1>
+  <span id="conn" class="badge">接続中…</span>
+</header>
+<main>
+  <section class="card" id="whoCard">
+    <div class="row">
+      <span class="sub">操作する人：</span><b id="whoName">-</b>
+      <button id="whoChange" style="flex:0 0 auto;min-width:auto;padding:6px 12px;white-space:nowrap">変更</button>
+    </div>
+    <div id="whoEdit" class="row hide" style="margin-top:8px">
+      <input id="whoInput" placeholder="名前" style="flex:1">
+      <button class="primary" id="whoSave" style="flex:0 0 auto;min-width:auto;white-space:nowrap">決定</button>
+    </div>
+  </section>
+
+  <section class="card">
+    <h2>製氷機</h2>
+    <div class="row" style="justify-content:space-between">
+      <span class="big" id="iceState">-</span>
+      <span class="sub" id="iceSub"></span>
+    </div>
+    <div class="row" style="margin-top:12px">
+      <label>自動で止める
+        <select id="iceHours">
+          <option value="0">止めない</option>
+          <option value="1">1時間後</option>
+          <option value="2">2時間後</option>
+          <option value="3">3時間後</option>
+          <option value="4">4時間後</option>
+          <option value="6">6時間後</option>
+          <option value="8">8時間後</option>
+          <option value="12">12時間後</option>
+        </select>
+      </label>
+    </div>
+    <div class="row" style="margin-top:10px">
+      <button class="primary" id="iceOn">すぐ起動</button>
+      <button id="iceOff">停止</button>
+    </div>
+  </section>
+
+  <section class="card">
+    <h2>タイマー（取りに行く時刻に満タン）</h2>
+    <div id="timerNow" class="sub" style="margin-bottom:10px">タイマーなし</div>
+    <div class="row">
+      <label>取りに行く時刻<input type="time" id="tPickup" value="07:00"></label>
+      <label>何時間前から動かす<input type="number" id="tLead" min="0.5" max="24" step="0.5" value="6"></label>
+    </div>
+    <div class="row" style="margin-top:6px">
+      <label style="flex-direction:row;align-items:center;gap:8px;color:var(--text)"><input type="checkbox" id="tRepeat"> 毎日くり返す</label>
+    </div>
+    <div class="sub" id="tPreview" style="margin:6px 0 10px"></div>
+    <div class="row">
+      <button class="primary" id="tSet">タイマー設定</button>
+      <button id="tCancel">取り消し</button>
+    </div>
+    <div class="sub" style="margin-top:8px">「何時間前」は季節で変える値です。取りに行く時刻に止まります。</div>
+  </section>
+
+  <section class="card">
+    <h2>セサミ</h2>
+    <div class="row" style="justify-content:space-between">
+      <span class="big" id="sesState">-</span>
+      <span class="sub" id="sesSub"></span>
+    </div>
+    <div class="row" style="margin-top:12px">
+      <button id="sesLock">施錠</button>
+      <button id="sesUnlock">解錠</button>
+    </div>
+    <div class="sub" style="margin-top:6px">押してから10秒ほどかかります。解錠は2回押しで確定。</div>
+  </section>
+
+  <section class="card">
+    <h2>操作の記録</h2>
+    <ul id="hist"><li class="sub">まだありません</li></ul>
+  </section>
+
+  <section class="card">
+    <details id="setupBox">
+      <summary>接続設定</summary>
+      <div style="display:grid;gap:8px;margin-top:10px">
+        <label>ブローカー（wss://…）<input id="sUrl"></label>
+        <label>ユーザー名<input id="sUser" autocomplete="off"></label>
+        <label>パスワード<input id="sPass" type="password" autocomplete="off"></label>
+        <label>ベース名<input id="sBase" autocomplete="off"></label>
+        <button class="primary" id="sSave">保存して接続し直す</button>
+        <div class="sub" id="devInfo"></div>
+      </div>
+    </details>
+  </section>
+</main>
+<div id="toast"></div>
+
+<script src="https://unpkg.com/mqtt@5/dist/mqtt.min.js"></script>
+<script>
+"use strict";
+const $ = id => document.getElementById(id);
+const LS = "iceRemote.";
+const DEFAULTS = { url: "wss://test.mosquitto.org:8081", user: "", pass: "", base: "" };
+
+// 初回はURLの # で設定を受け取れる（例 #base=xxx&url=wss://...&user=..&pass=..）
+(function importHash() {
+  if (!location.hash) return;
+  const p = new URLSearchParams(location.hash.slice(1));
+  for (const k of ["url", "user", "pass", "base"]) if (p.has(k)) localStorage.setItem(LS + k, p.get(k));
+  history.replaceState(null, "", location.pathname + location.search);
+})();
+const cfg = k => localStorage.getItem(LS + k) ?? DEFAULTS[k];
+
+let client = null, base = "", online = false;
+let ice = null, ses = null, info = null;
+
+function toast(msg) {
+  const t = $("toast"); t.textContent = msg; t.style.display = "block";
+  clearTimeout(toast._h); toast._h = setTimeout(() => t.style.display = "none", 3000);
+}
+const pad = n => String(n).padStart(2, "0");
+function fmt(t) {
+  if (!t) return "-";
+  const d = new Date(t * 1000), now = new Date();
+  const day = d.toDateString() === now.toDateString() ? "今日"
+    : d.toDateString() === new Date(now.getTime() + 864e5).toDateString() ? "明日" : `${d.getMonth() + 1}/${d.getDate()}`;
+  return `${day} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+
+// ---- 操作する人 ----
+function who() { return localStorage.getItem(LS + "name") || ""; }
+function showWho() {
+  $("whoName").textContent = who() || "未設定";
+  $("whoEdit").classList.toggle("hide", !!who());
+}
+$("whoChange").onclick = () => { $("whoEdit").classList.remove("hide"); $("whoInput").value = who(); $("whoInput").focus(); };
+$("whoSave").onclick = () => {
+  const n = $("whoInput").value.trim();
+  if (!n) return;
+  localStorage.setItem(LS + "name", n); showWho();
+};
+
+// ---- 送信 ----
+function send(cmd, extra = {}) {
+  if (!who()) { toast("先に名前を入れてください"); $("whoChange").onclick(); return false; }
+  if (!client || !client.connected) { toast("つながっていません"); return false; }
+  client.publish(base + "/set", JSON.stringify({ cmd, by: who(), ...extra }), { qos: 1 });
+  return true;
+}
+
+// 2回押しで確定
+function twoStep(btn, label, fn) {
+  btn.onclick = () => {
+    if (btn.classList.contains("armed")) {
+      btn.classList.remove("armed"); btn.textContent = label; clearTimeout(btn._h); fn();
+    } else {
+      btn.classList.add("armed"); btn.textContent = "もう一度押すと" + label;
+      btn._h = setTimeout(() => { btn.classList.remove("armed"); btn.textContent = label; }, 4000);
+    }
+  };
+}
+
+$("iceOn").onclick = () => {
+  const h = Number($("iceHours").value);
+  if (send("ICE_ON", { hours: h })) toast("起動を送りました");
+};
+twoStep($("iceOff"), "停止", () => { if (send("ICE_OFF")) toast("停止を送りました"); });
+$("sesLock").onclick = () => { if (send("LOCK")) toast("施錠を送りました（10秒ほど）"); };
+twoStep($("sesUnlock"), "解錠", () => { if (send("UNLOCK")) toast("解錠を送りました（10秒ほど）"); });
+
+// ---- タイマー ----
+function nextPickup() {
+  const [h, m] = ($("tPickup").value || "07:00").split(":").map(Number);
+  const d = new Date(); d.setHours(h, m, 0, 0);
+  if (d.getTime() <= Date.now() + 60e3) d.setDate(d.getDate() + 1);
+  return Math.floor(d.getTime() / 1000);
+}
+function leadMin() { return Math.round(Number($("tLead").value || 6) * 60); }
+function preview() {
+  const pk = nextPickup(), st = pk - leadMin() * 60;
+  const late = st * 1000 < Date.now();
+  $("tPreview").textContent = `→ 起動 ${fmt(st)}　取りに行く ${fmt(pk)}` + (late ? "（すぐ起動します）" : "");
+}
+$("tPickup").oninput = preview; $("tLead").oninput = preview;
+$("tSet").onclick = () => {
+  const lead = leadMin();
+  if (lead < 10) { toast("何時間前は0.5以上に"); return; }
+  localStorage.setItem(LS + "lead", $("tLead").value);
+  localStorage.setItem(LS + "pickupTime", $("tPickup").value);
+  if (send("TIMER_SET", { pickup: nextPickup(), lead, repeat: $("tRepeat").checked })) toast("タイマーを送りました");
+};
+twoStep($("tCancel"), "取り消し", () => { if (send("TIMER_CANCEL")) toast("取り消しを送りました"); });
+
+// ---- 表示 ----
+function setConn() {
+  const b = $("conn");
+  if (!client || !client.connected) { b.textContent = "未接続"; b.className = "badge warn"; return; }
+  b.textContent = online ? "ボード オンライン" : "ボード オフライン";
+  b.className = "badge" + (online ? " on" : " warn");
+}
+function renderIce() {
+  if (!ice) return;
+  $("iceState").textContent = ice.on ? "運転中" : "停止中";
+  $("iceState").style.color = ice.on ? "var(--on)" : "var(--text)";
+  let sub = [];
+  if (ice.on && ice.offAt) sub.push(`${fmt(ice.offAt)} に自動停止`);
+  const waitLeft = ice.wait - (ice.now ? Date.now() / 1000 - ice.now : 0);
+  if (!ice.on && waitLeft > 0) sub.push(`あと${Math.ceil(waitLeft / 60)}分は起動できません（保護）`);
+  $("iceSub").textContent = sub.join(" / ");
+  if (ice.timer) {
+    $("timerNow").innerHTML = `<span class="pill on">設定中</span> 起動 <b>${fmt(ice.start)}</b> → 取りに行く <b>${fmt(ice.pickup)}</b>` +
+      `（${ice.lead / 60}時間前${ice.repeat ? "・毎日" : ""}）<br><span class="sub">設定：${esc(ice.timerBy)}${ice.fired ? "・起動済み" : ""}</span>`;
+  } else {
+    $("timerNow").textContent = "タイマーなし";
+  }
+  if (!localStorage.getItem(LS + "lead") && ice.lead) { $("tLead").value = ice.lead / 60; preview(); }
+}
+function renderSes() {
+  if (!ses) return;
+  if (ses.busy) { $("sesState").textContent = ses.cmd === "lock" ? "施錠中…" : "解錠中…"; }
+  else $("sesState").textContent = ses.known ? (ses.locked ? "施錠" : "解錠") : "?";
+  const r = ses.result && ses.result !== "-" && ses.result !== "ok" && ses.result !== "sending" ? `前回：${ses.result}` : "";
+  $("sesSub").textContent = [`電池 ${ses.battery}%`, ses.responsive ? "" : "応答なし", r].filter(Boolean).join(" / ");
+}
+function esc(s) { return String(s ?? "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c])); }
+const CMD_JA = { ON: "リレーON", OFF: "リレーOFF", ICE_OFF: "製氷 停止", LOCK: "施錠", UNLOCK: "解錠", lock: "施錠", unlock: "解錠",
+  TIMER_CANCEL: "タイマー取り消し", ICE_ON: "製氷 起動" };
+function cmdJa(c) {
+  if (CMD_JA[c]) return CMD_JA[c];
+  return c.replace(/^ICE_ON (\S+)h/, "製氷 起動（$1時間で停止）").replace(/^ICE_ON\(再起動後\)/, "製氷 再開（再起動後）")
+          .replace(/^ICE_OFF\((.+)\)/, "製氷 停止（$1）").replace(/^TIMER /, "タイマー ").replace(/^LEAD /, "何時間前 ");
+}
+function renderHist(arr) {
+  const ul = $("hist");
+  if (!arr.length) { ul.innerHTML = '<li class="sub">まだありません</li>'; return; }
+  ul.innerHTML = arr.map(e => {
+    const ok = e.result === "ok";
+    const res = ok ? "" : ` <span class="ng">（${esc(e.result)}）</span>`;
+    return `<li><span class="t">${e.t ? fmt(e.t) : "-"}</span><span><b>${esc(e.by)}</b>　${esc(cmdJa(e.cmd))}${res}</span></li>`;
+  }).join("");
+}
+
+// ---- 接続 ----
+function connect() {
+  if (client) { client.end(true); client = null; }
+  base = cfg("base");
+  if (!base) { $("setupBox").open = true; toast("接続設定でベース名を入れてください"); setConn(); return; }
+  const opts = { clean: true, reconnectPeriod: 5000, connectTimeout: 15000,
+    clientId: "remote-" + Math.random().toString(16).slice(2, 10) };
+  if (cfg("user")) { opts.username = cfg("user"); opts.password = cfg("pass"); }
+  client = mqtt.connect(cfg("url"), opts);
+  client.on("connect", () => { client.subscribe(base + "/#", { qos: 1 }); setConn(); });
+  client.on("close", setConn);
+  client.on("offline", setConn);
+  client.on("error", e => toast("接続エラー：" + e.message));
+  client.on("message", (topic, buf) => {
+    const sub = topic.slice(base.length + 1), txt = buf.toString();
+    try {
+      if (sub === "status") { online = txt === "online"; setConn(); }
+      else if (sub === "ice") { ice = JSON.parse(txt); renderIce(); }
+      else if (sub === "sesame") { ses = JSON.parse(txt); renderSes(); }
+      else if (sub === "history") renderHist(JSON.parse(txt));
+      else if (sub === "info") { info = JSON.parse(txt); $("devInfo").textContent =
+        `ボード v${info.fw}　回線 ${info.uplink}　電波 ${info.rssi}　電池 ${info.bat}V`; }
+      else if (sub === "log") {
+        const e = JSON.parse(txt);
+        if (e.result !== "ok") toast(`${cmdJa(e.cmd)}：${e.result}`);
+      }
+    } catch (e) { console.warn(sub, e); }
+  });
+}
+
+function loadSetupForm() {
+  $("sUrl").value = cfg("url"); $("sUser").value = cfg("user"); $("sPass").value = cfg("pass"); $("sBase").value = cfg("base");
+}
+$("sSave").onclick = () => {
+  for (const [k, id] of [["url", "sUrl"], ["user", "sUser"], ["pass", "sPass"], ["base", "sBase"]])
+    localStorage.setItem(LS + k, $(id).value.trim());
+  $("setupBox").open = false; connect();
+};
+
+if (localStorage.getItem(LS + "lead")) $("tLead").value = localStorage.getItem(LS + "lead");
+if (localStorage.getItem(LS + "pickupTime")) $("tPickup").value = localStorage.getItem(LS + "pickupTime");
+showWho(); loadSetupForm(); preview(); setConn(); connect();
+setInterval(() => { preview(); if (ice) renderIce(); }, 15000);
+</script>
+</body>
+</html>
