@@ -57,15 +57,20 @@
 
   <section class="card">
     <h2>製氷機</h2>
-    <div class="sub" id="iceSub">最後に起動：-</div>
+    <div class="row" style="justify-content:space-between">
+      <span class="big" id="iceState">-</span>
+      <span class="sub" id="iceUnit"></span>
+    </div>
+    <div class="sub" id="iceSub" style="margin-top:4px">最後に起動：-</div>
     <div class="row" style="margin-top:12px">
       <button class="primary" id="iceOn">すぐ起動</button>
+      <button id="iceStop">停止</button>
     </div>
-    <div class="sub" style="margin-top:6px">起動ボタンを1回押します（2回押しで確定）。満タンになると製氷機が自分で止まります。</div>
+    <div class="sub" style="margin-top:6px">どちらも2回押しで確定。停止は「停止ボタン → 20分後に電源OFF」。電源OFFから5分は起動できません。</div>
   </section>
 
   <section class="card">
-    <h2>タイマー（取りに行く時刻に満タン）</h2>
+    <h2>タイマー（取りに行く時刻に満タン、その時刻に停止）</h2>
     <div id="timerNow" class="sub" style="margin-bottom:10px">タイマーなし</div>
     <div class="row">
       <label style="flex:2">取りに行く日<select id="tDate"></select></label>
@@ -187,6 +192,7 @@ function twoStep(btn, label, fn) {
 }
 
 twoStep($("iceOn"), "すぐ起動", () => { if (send("ICE_ON")) toast("起動を送りました"); });
+twoStep($("iceStop"), "停止", () => { if (send("ICE_STOP")) toast("停止を送りました（20分後に電源OFF）"); });
 $("sesLock").onclick = () => { if (send("LOCK")) toast("施錠を送りました（10秒ほど）"); };
 twoStep($("sesUnlock"), "解錠", () => { if (send("UNLOCK")) toast("解錠を送りました（10秒ほど）"); });
 
@@ -274,7 +280,21 @@ function setConn() {
 }
 function renderIce() {
   if (!ice) return;
-  $("iceSub").innerHTML = ice.lastStart ? `最後に起動：<b>${fmt(ice.lastStart)}</b>（${esc(ice.lastStartBy)}）` : "最後に起動：-";
+  const nowS = Date.now() / 1000;
+  let st = "-", color = "var(--text)";
+  if (!ice.relay) { st = "電源ユニット 未接続"; color = "var(--warn)"; }
+  else if (ice.stopping) { st = "停止処理中"; color = "var(--warn)"; }
+  else if (ice.power) { st = "運転中（電源 入）"; color = "var(--on)"; }
+  else st = "停止中（電源 切）";
+  $("iceState").textContent = st;
+  $("iceState").style.color = color;
+  $("iceState").style.fontSize = st.length > 8 ? "22px" : "";
+  const sub = [];
+  if (ice.relay && ice.stopping && ice.stopEnd) sub.push(`あと${Math.max(0, Math.ceil((ice.stopEnd - nowS) / 60))}分で電源OFF`);
+  if (ice.relay && !ice.power && ice.waitEnd > nowS) sub.push(`あと${Math.ceil((ice.waitEnd - nowS) / 60)}分は起動できません（保護）`);
+  sub.push(ice.lastStart ? `最後に起動：<b>${fmt(ice.lastStart)}</b>（${esc(ice.lastStartBy)}）` : "最後に起動：-");
+  $("iceSub").innerHTML = sub.join("<br>");
+  $("iceUnit").textContent = ice.relay ? `電源ユニット 電波${ice.relayRssi}` : "";
   if (ice.timer) {
     $("timerNow").innerHTML = `<span class="pill on">設定中</span> 起動 <b>${fmt(ice.start)}</b> → 取りに行く <b>${fmt(ice.pickup)}</b>` +
       `（${hrs(ice.lead)}時間前）<br><span class="sub">設定：${esc(ice.timerBy)}</span>`;
@@ -293,18 +313,24 @@ function renderSes() {
   $("sesSub").textContent = [`電池 ${ses.battery}%`, ses.responsive ? "" : "応答なし", r].filter(Boolean).join(" / ");
 }
 function esc(s) { return String(s ?? "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c])); }
-const CMD_JA = { ON: "リレーON", OFF: "リレーOFF", LOCK: "施錠", UNLOCK: "解錠", lock: "施錠", unlock: "解錠",
+const CMD_JA = { ON: "リレーON", OFF: "リレーOFF", ICE_STOP: "製氷 停止", "ICE_STOP(取りに行く時刻)": "製氷 停止（取りに行く時刻）", LOCK: "施錠", UNLOCK: "解錠", lock: "施錠", unlock: "解錠",
   TIMER_CANCEL: "タイマー取り消し", ICE_ON: "製氷 起動" };
 function cmdJa(c) {
   if (CMD_JA[c]) return CMD_JA[c];
   return c.replace(/^TIMER /, "タイマー ").replace(/^LEAD /, "何時間前 ");
+}
+function resJa(r) {
+  return String(r).replace(/^relay offline/, "電源ユニットにつながらない").replace(/^relay not configured/, "電源ユニット未設定")
+    .replace(/^stopping/, "停止処理中").replace(/^wait (\d+)/, (m, n) => `保護中（あと${Math.ceil(n / 60)}分）`)
+    .replace(/^skipped \(pickup passed\)/, "起動できないまま時刻を過ぎた").replace(/（待って再試行）|（再試行）/, "→再試行")
+    .replace(/^busy/, "前の操作の途中").replace(/^no uplink/, "回線なし").replace(/^timeout/, "時間切れ");
 }
 function renderHist(arr) {
   const ul = $("hist");
   if (!arr.length) { ul.innerHTML = '<li class="sub">まだありません</li>'; return; }
   ul.innerHTML = arr.map(e => {
     const ok = e.result === "ok";
-    const res = ok ? "" : ` <span class="ng">（${esc(e.result)}）</span>`;
+    const res = ok ? "" : ` <span class="ng">（${esc(resJa(e.result))}）</span>`;
     return `<li><span class="t">${e.t ? fmt(e.t) : "-"}</span><span><b>${esc(e.by)}</b>　${esc(cmdJa(e.cmd))}${res}</span></li>`;
   }).join("");
 }
@@ -333,7 +359,7 @@ function connect() {
         `ボード v${info.fw}　回線 ${info.uplink}　電波 ${info.rssi}　電池 ${info.bat}V`; }
       else if (sub === "log") {
         const e = JSON.parse(txt);
-        if (e.result !== "ok") toast(`${cmdJa(e.cmd)}：${e.result}`);
+        if (e.result !== "ok") toast(`${cmdJa(e.cmd)}：${resJa(e.result)}`);
       }
     } catch (e) { console.warn(sub, e); }
   });
