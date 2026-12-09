@@ -62,41 +62,31 @@
       <span class="sub" id="iceSub"></span>
     </div>
     <div class="row" style="margin-top:12px">
-      <label>自動で止める
-        <select id="iceHours">
-          <option value="0">止めない</option>
-          <option value="1">1時間後</option>
-          <option value="2">2時間後</option>
-          <option value="3">3時間後</option>
-          <option value="4">4時間後</option>
-          <option value="6">6時間後</option>
-          <option value="8">8時間後</option>
-          <option value="12">12時間後</option>
-        </select>
-      </label>
-    </div>
-    <div class="row" style="margin-top:10px">
       <button class="primary" id="iceOn">すぐ起動</button>
-      <button id="iceOff">停止</button>
+      <button id="iceOff">電源を切る</button>
     </div>
+    <div class="sub" style="margin-top:6px">満タンになると製氷機が自分で止まります。「電源を切る」は非常用（2回押し）。</div>
   </section>
 
   <section class="card">
     <h2>タイマー（取りに行く時刻に満タン）</h2>
     <div id="timerNow" class="sub" style="margin-bottom:10px">タイマーなし</div>
     <div class="row">
-      <label>取りに行く時刻<input type="time" id="tPickup" value="07:00"></label>
-      <label>何時間前から動かす<input type="number" id="tLead" min="0.5" max="24" step="0.5" value="6"></label>
+      <label style="flex:2">取りに行く日<select id="tDate"></select></label>
     </div>
     <div class="row" style="margin-top:6px">
-      <label style="flex-direction:row;align-items:center;gap:8px;color:var(--text)"><input type="checkbox" id="tRepeat"> 毎日くり返す</label>
+      <label>時<select id="tHour"></select></label>
+      <label>分<select id="tMin"></select></label>
+    </div>
+    <div class="row" style="margin-top:6px">
+      <label>何時間前から動かす<input type="number" id="tLead" min="0.5" max="24" step="0.5" value="6" inputmode="decimal"></label>
     </div>
     <div class="sub" id="tPreview" style="margin:6px 0 10px"></div>
     <div class="row">
       <button class="primary" id="tSet">タイマー設定</button>
       <button id="tCancel">取り消し</button>
     </div>
-    <div class="sub" style="margin-top:8px">「何時間前」は季節で変える値です。取りに行く時刻に止まります。</div>
+    <div class="sub" style="margin-top:8px">「何時間前」は季節で変える値です（前回の値を覚えます）。</div>
   </section>
 
   <section class="card">
@@ -162,7 +152,8 @@ function fmt(t) {
   if (!t) return "-";
   const d = new Date(t * 1000), now = new Date();
   const day = d.toDateString() === now.toDateString() ? "今日"
-    : d.toDateString() === new Date(now.getTime() + 864e5).toDateString() ? "明日" : `${d.getMonth() + 1}/${d.getDate()}`;
+    : d.toDateString() === new Date(now.getTime() + 864e5).toDateString() ? "明日"
+    : `${d.getMonth() + 1}/${d.getDate()}(${"日月火水木金土"[d.getDay()]})`;
   return `${day} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
 }
 
@@ -199,34 +190,54 @@ function twoStep(btn, label, fn) {
   };
 }
 
-$("iceOn").onclick = () => {
-  const h = Number($("iceHours").value);
-  if (send("ICE_ON", { hours: h })) toast("起動を送りました");
-};
-twoStep($("iceOff"), "停止", () => { if (send("ICE_OFF")) toast("停止を送りました"); });
+$("iceOn").onclick = () => { if (send("ICE_ON")) toast("起動を送りました"); };
+twoStep($("iceOff"), "電源を切る", () => { if (send("ICE_OFF")) toast("電源を切る命令を送りました"); });
 $("sesLock").onclick = () => { if (send("LOCK")) toast("施錠を送りました（10秒ほど）"); };
 twoStep($("sesUnlock"), "解錠", () => { if (send("UNLOCK")) toast("解錠を送りました（10秒ほど）"); });
 
 // ---- タイマー ----
-function nextPickup() {
-  const [h, m] = ($("tPickup").value || "07:00").split(":").map(Number);
-  const d = new Date(); d.setHours(h, m, 0, 0);
-  if (d.getTime() <= Date.now() + 60e3) d.setDate(d.getDate() + 1);
-  return Math.floor(d.getTime() / 1000);
+const WD = ["日", "月", "火", "水", "木", "金", "土"];
+function dayLabel(d, i) {
+  const md = `${d.getMonth() + 1}/${d.getDate()}(${WD[d.getDay()]})`;
+  return i === 0 ? `今日 ${md}` : i === 1 ? `明日 ${md}` : md;
+}
+function fillDates() {
+  const keep = $("tDate").value;
+  const base = new Date(); base.setHours(0, 0, 0, 0);
+  let html = "";
+  for (let i = 0; i < 7; i++) {
+    const d = new Date(base); d.setDate(base.getDate() + i);
+    const v = `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+    html += `<option value="${v}">${dayLabel(d, i)}</option>`;
+  }
+  $("tDate").innerHTML = html;
+  if (keep && [...$("tDate").options].some(o => o.value === keep)) $("tDate").value = keep;
+}
+function fillTimes() {
+  $("tHour").innerHTML = Array.from({ length: 24 }, (_, h) => `<option value="${h}">${h}時</option>`).join("");
+  $("tMin").innerHTML = Array.from({ length: 6 }, (_, i) => `<option value="${i * 10}">${pad(i * 10)}分</option>`).join("");
+  $("tHour").value = localStorage.getItem(LS + "pickH") ?? "7";
+  $("tMin").value = localStorage.getItem(LS + "pickM") ?? "0";
+}
+function pickupEpoch() {
+  const [y, mo, d] = $("tDate").value.split("-").map(Number);
+  return Math.floor(new Date(y, mo - 1, d, Number($("tHour").value), Number($("tMin").value)).getTime() / 1000);
 }
 function leadMin() { return Math.round(Number($("tLead").value || 6) * 60); }
 function preview() {
-  const pk = nextPickup(), st = pk - leadMin() * 60;
-  const late = st * 1000 < Date.now();
-  $("tPreview").textContent = `→ 起動 ${fmt(st)}　取りに行く ${fmt(pk)}` + (late ? "（すぐ起動します）" : "");
+  const pk = pickupEpoch(), st = pk - leadMin() * 60, now = Date.now() / 1000;
+  if (pk <= now + 60) { $("tPreview").innerHTML = '<span style="color:var(--danger)">取りに行く時刻が過ぎています</span>'; return; }
+  $("tPreview").textContent = `→ 起動 ${fmt(st)}　取りに行く ${fmt(pk)}` + (st <= now ? "（すぐ起動します）" : "");
 }
-$("tPickup").oninput = preview; $("tLead").oninput = preview;
+for (const id of ["tDate", "tHour", "tMin", "tLead"]) $(id).oninput = preview;
 $("tSet").onclick = () => {
-  const lead = leadMin();
-  if (lead < 10) { toast("何時間前は0.5以上に"); return; }
+  const lead = leadMin(), pk = pickupEpoch();
+  if (lead < 30) { toast("何時間前は0.5以上に"); return; }
+  if (pk <= Date.now() / 1000 + 60) { toast("取りに行く時刻が過ぎています"); return; }
   localStorage.setItem(LS + "lead", $("tLead").value);
-  localStorage.setItem(LS + "pickupTime", $("tPickup").value);
-  if (send("TIMER_SET", { pickup: nextPickup(), lead, repeat: $("tRepeat").checked })) toast("タイマーを送りました");
+  localStorage.setItem(LS + "pickH", $("tHour").value);
+  localStorage.setItem(LS + "pickM", $("tMin").value);
+  if (send("TIMER_SET", { pickup: pk, lead })) toast("タイマーを送りました");
 };
 twoStep($("tCancel"), "取り消し", () => { if (send("TIMER_CANCEL")) toast("取り消しを送りました"); });
 
@@ -239,16 +250,16 @@ function setConn() {
 }
 function renderIce() {
   if (!ice) return;
-  $("iceState").textContent = ice.on ? "運転中" : "停止中";
-  $("iceState").style.color = ice.on ? "var(--on)" : "var(--text)";
-  let sub = [];
-  if (ice.on && ice.offAt) sub.push(`${fmt(ice.offAt)} に自動停止`);
+  $("iceState").textContent = ice.power ? "電源 入" : "電源 切";
+  $("iceState").style.color = ice.power ? "var(--on)" : "var(--text)";
+  const sub = [];
+  if (ice.lastStart) sub.push(`最後に起動 ${fmt(ice.lastStart)}（${esc(ice.lastStartBy)}）`);
   const waitLeft = ice.wait - (ice.now ? Date.now() / 1000 - ice.now : 0);
-  if (!ice.on && waitLeft > 0) sub.push(`あと${Math.ceil(waitLeft / 60)}分は起動できません（保護）`);
-  $("iceSub").textContent = sub.join(" / ");
+  if (waitLeft > 0) sub.push(`あと${Math.ceil(waitLeft / 60)}分は起動できません（保護）`);
+  $("iceSub").innerHTML = sub.join("<br>");
   if (ice.timer) {
     $("timerNow").innerHTML = `<span class="pill on">設定中</span> 起動 <b>${fmt(ice.start)}</b> → 取りに行く <b>${fmt(ice.pickup)}</b>` +
-      `（${hrs(ice.lead)}時間前${ice.repeat ? "・毎日" : ""}）<br><span class="sub">設定：${esc(ice.timerBy)}${ice.fired ? "・起動済み" : ""}</span>`;
+      `（${hrs(ice.lead)}時間前）<br><span class="sub">設定：${esc(ice.timerBy)}</span>`;
   } else {
     $("timerNow").textContent = "タイマーなし";
   }
@@ -262,12 +273,11 @@ function renderSes() {
   $("sesSub").textContent = [`電池 ${ses.battery}%`, ses.responsive ? "" : "応答なし", r].filter(Boolean).join(" / ");
 }
 function esc(s) { return String(s ?? "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c])); }
-const CMD_JA = { ON: "リレーON", OFF: "リレーOFF", ICE_OFF: "製氷 停止", LOCK: "施錠", UNLOCK: "解錠", lock: "施錠", unlock: "解錠",
+const CMD_JA = { ON: "リレーON", OFF: "リレーOFF", ICE_OFF: "製氷機の電源を切る", LOCK: "施錠", UNLOCK: "解錠", lock: "施錠", unlock: "解錠",
   TIMER_CANCEL: "タイマー取り消し", ICE_ON: "製氷 起動" };
 function cmdJa(c) {
   if (CMD_JA[c]) return CMD_JA[c];
-  return c.replace(/^ICE_ON (\S+)h/, "製氷 起動（$1時間で停止）").replace(/^ICE_ON\(再起動後\)/, "製氷 再開（再起動後）")
-          .replace(/^ICE_OFF\((.+)\)/, "製氷 停止（$1）").replace(/^TIMER /, "タイマー ").replace(/^LEAD /, "何時間前 ");
+  return c.replace(/^TIMER /, "タイマー ").replace(/^LEAD /, "何時間前 ");
 }
 function renderHist(arr) {
   const ul = $("hist");
@@ -319,9 +329,11 @@ $("sSave").onclick = () => {
 };
 
 if (localStorage.getItem(LS + "lead")) $("tLead").value = localStorage.getItem(LS + "lead");
-if (localStorage.getItem(LS + "pickupTime")) $("tPickup").value = localStorage.getItem(LS + "pickupTime");
+fillDates(); fillTimes();
+// 初期の日付：その時刻がまだ来ていなければ今日、過ぎていれば明日
+if (pickupEpoch() <= Date.now() / 1000 + 60) $("tDate").selectedIndex = 1;
 showWho(); loadSetupForm(); preview(); setConn(); connect();
-setInterval(() => { preview(); if (ice) renderIce(); }, 15000);
+setInterval(() => { fillDates(); preview(); if (ice) renderIce(); }, 15000);
 </script>
 </body>
 </html>
