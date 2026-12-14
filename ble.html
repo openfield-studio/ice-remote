@@ -1,0 +1,134 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>製氷機 Bluetooth（テスト）</title>
+<style>
+  :root{--bg:#0f172a;--card:#1e293b;--line:#334155;--text:#e2e8f0;--sub:#94a3b8;--on:#22c55e;--off:#64748b;--warn:#f59e0b;--danger:#ef4444;--accent:#38bdf8}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--text);font-family:system-ui,-apple-system,"Hiragino Sans","Noto Sans JP",sans-serif;font-size:16px}
+  header{display:flex;align-items:center;justify-content:space-between;padding:12px 16px;border-bottom:1px solid var(--line)}
+  h1{font-size:18px;margin:0}
+  .badge{font-size:13px;padding:3px 10px;border-radius:999px;background:var(--off)}
+  .badge.on{background:var(--on);color:#04210f}
+  main{padding:16px;display:grid;gap:14px;max-width:520px;margin:0 auto}
+  .card{background:var(--card);border-radius:14px;padding:14px}
+  .state{font-size:22px;font-weight:700;margin:4px 0}
+  .sub{color:var(--sub);font-size:14px}
+  .row{display:flex;gap:10px;flex-wrap:wrap;margin-top:10px}
+  button{font:inherit;border:0;border-radius:10px;padding:14px 16px;background:#334155;color:var(--text);flex:1;min-width:120px;cursor:pointer}
+  button.primary{background:var(--accent);color:#04202e;font-weight:700}
+  button.danger{background:var(--danger);color:#fff;font-weight:700}
+  button:disabled{opacity:.4}
+  input{font:inherit;background:#0b1220;color:var(--text);border:1px solid var(--line);border-radius:8px;padding:10px;width:100%}
+  #res{min-height:1.4em}
+</style>
+</head>
+<body>
+<header><h1>製氷機 Bluetooth（テスト）</h1><span id="conn" class="badge">未接続</span></header>
+<main>
+  <div class="card">
+    <div class="sub">電源ユニット</div>
+    <div id="state" class="state">―</div>
+    <div id="detail" class="sub"></div>
+    <div id="res" class="sub"></div>
+  </div>
+  <div class="card">
+    <button id="bConnect" class="primary" style="width:100%">接続する</button>
+    <div class="row">
+      <button id="bOn" disabled>電源ON</button>
+      <button id="bStop" class="danger" disabled>停止</button>
+    </div>
+    <div class="row">
+      <button id="bIce" disabled>製氷ボタン</button>
+    </div>
+  </div>
+  <div class="card">
+    <div class="sub">キー（RELAY_KEY）。この端末にだけ保存されます。</div>
+    <input id="key" type="password" autocomplete="off">
+  </div>
+  <div class="sub" id="note"></div>
+</main>
+<script>
+const SVC = "6e1c0001-7a3b-4c1e-9d2f-1ce0a1b2c3d4";
+const CMD = "6e1c0002-7a3b-4c1e-9d2f-1ce0a1b2c3d4";
+const STATE = "6e1c0003-7a3b-4c1e-9d2f-1ce0a1b2c3d4";
+const LS = "iceBle.";
+const $ = id => document.getElementById(id);
+let dev = null, cmdCh = null, stopArmed = 0;
+
+$("key").value = localStorage.getItem(LS + "key") || "";
+$("key").onchange = () => localStorage.setItem(LS + "key", $("key").value.trim());
+
+if (!navigator.bluetooth) $("note").textContent = "このブラウザはBluetoothに対応していません。AndroidのChromeで開いてください。";
+
+const RES = { "ok": "OK", "already on": "すでに運転中です", "already off": "すでに止まっています",
+  "already stopping": "すでに停止処理中です", "stopping": "停止処理中なので受け付けません",
+  "off": "電源が切れています", "forbidden": "キーが違います", "unknown": "知らないコマンドです" };
+function resJa(r) {
+  if (!r) return "";
+  if (r.startsWith("wait ")) return "電源を切ってから5分は入れられません（あと" + mmss(+r.slice(5)) + "）";
+  return RES[r] || r;
+}
+function mmss(s) { return Math.floor(s / 60) + "分" + String(s % 60).padStart(2, "0") + "秒"; }
+
+function render(j) {
+  let st, d = [];
+  if (j.stopping) { st = "停止処理中"; d.push("電源OFFまで " + mmss(j.stopLeft)); }
+  else if (j.power) st = "運転中";
+  else { st = "停止中"; if (j.wait) d.push("次にONできるまで " + mmss(j.wait)); }
+  d.push("Wi-Fi " + (j.rssi ? j.rssi + " dBm" : "未接続"), "v" + j.fw);
+  $("state").textContent = st;
+  $("detail").textContent = d.join(" ・ ");
+  if (j.res !== undefined && j.res !== "") $("res").textContent = "結果: " + resJa(j.res);
+}
+
+function setConnected(on) {
+  $("conn").textContent = on ? "接続中" : "未接続";
+  $("conn").className = "badge" + (on ? " on" : "");
+  for (const b of ["bOn", "bStop", "bIce"]) $(b).disabled = !on;
+  $("bConnect").textContent = on ? "切断する" : "接続する";
+}
+
+async function connect() {
+  if (dev && dev.gatt.connected) { dev.gatt.disconnect(); return; }
+  try {
+    dev = await navigator.bluetooth.requestDevice({ filters: [{ services: [SVC] }] });
+    dev.addEventListener("gattserverdisconnected", () => { setConnected(false); cmdCh = null; });
+    const srv = await dev.gatt.connect();
+    const svc = await srv.getPrimaryService(SVC);
+    cmdCh = await svc.getCharacteristic(CMD);
+    const stCh = await svc.getCharacteristic(STATE);
+    stCh.addEventListener("characteristicvaluechanged", e => {
+      try { render(JSON.parse(new TextDecoder().decode(e.target.value))); } catch (_) {}
+    });
+    await stCh.startNotifications();
+    render(JSON.parse(new TextDecoder().decode(await stCh.readValue())));
+    setConnected(true);
+  } catch (e) {
+    $("res").textContent = "接続できませんでした: " + e.message;
+  }
+}
+
+async function send(op) {
+  if (!cmdCh) return;
+  const key = $("key").value.trim();
+  try {
+    await cmdCh.writeValue(new TextEncoder().encode((key ? key + " " : "") + op));
+  } catch (e) { $("res").textContent = "送れませんでした: " + e.message; }
+}
+
+$("bConnect").onclick = connect;
+$("bOn").onclick = () => send("on");
+$("bIce").onclick = () => send("ice");
+// 停止は2回押し（3秒以内）
+$("bStop").onclick = () => {
+  if (Date.now() - stopArmed < 3000) { stopArmed = 0; $("bStop").textContent = "停止"; send("stop"); return; }
+  stopArmed = Date.now();
+  $("bStop").textContent = "もう一度押すと停止";
+  setTimeout(() => { if (stopArmed && Date.now() - stopArmed >= 3000) { stopArmed = 0; $("bStop").textContent = "停止"; } }, 3100);
+};
+</script>
+</body>
+</html>
