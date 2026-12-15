@@ -229,9 +229,10 @@ function pickupEpoch() {
   const [y, mo, d] = $("tDate").value.split("-").map(Number);
   return Math.floor(new Date(y, mo - 1, d, Number($("tHour").value), Number($("tMin").value)).getTime() / 1000);
 }
-// ---- 製氷量の目安（型式が分かったらここを直す） ----
-// 仮：ホシザキ45kgクラス(IM-45SM-2)の仕様 室温20℃/水温15℃で45kg/日、室温30℃/水温25℃で39kg/日 を室温で直線補間
-const EST = { kgDayAt20: 45, kgDayAt30: 39, maxKgDay: 50, binKg: 12, bulkKgPerL: 0.55 };
+// ---- 製氷量の目安 ----
+// ホシザキ CM-100M（九州＝60Hz）：室温20℃/水温15℃で100kg/日、室温30℃/水温25℃で82kg/日 を室温で直線補間
+// 冬は伸びすぎないよう110kg/日で頭打ち。自然落下時の貯氷量 約30kg（ここで自動で止まる）
+const EST = { kgDayAt20: 100, kgDayAt30: 82, maxKgDay: 110, binKg: 30, bulkKgPerL: 0.55 };
 // 北九州の月平均気温（℃、平年値の目安）
 const MONTH_TEMP = [6.6, 7.4, 10.4, 15.0, 19.4, 22.9, 27.0, 28.1, 24.6, 19.5, 14.2, 9.1];
 function kgPerHour(month) {
@@ -241,9 +242,11 @@ function kgPerHour(month) {
 }
 function pickMonth() { const v = $("tDate").value; return v ? Number(v.split("-")[1]) - 1 : new Date().getMonth(); }
 function fillLead() {
-  const keep = $("tLead").value || localStorage.getItem(LS + "leadMin") || "360";
+  // 既定は「満タンまで」（その月の気温で時間が変わる）。選び直したらその値を覚える（leadSel）
+  const keep = $("tLead").value || localStorage.getItem(LS + "leadSel") || "full";
   const m = pickMonth(), rate = kgPerHour(m);
-  let html = "", fullMarked = false;
+  const fullMin = fullLeadMin(m);
+  let html = `<option value="full">満タンまで（${fullMin / 60}時間前から … 約${EST.binKg}kg）★おすすめ</option>`, fullMarked = false;
   for (let min = 30; min <= 24 * 60; min += 30) {
     const kg = rate * min / 60, full = kg >= EST.binKg;
     const kgShow = Math.min(kg, EST.binKg), L = kgShow / EST.bulkKgPerL;
@@ -253,11 +256,16 @@ function fillLead() {
   }
   $("tLead").innerHTML = html;
   $("tLead").value = keep;
-  if (!$("tLead").value) $("tLead").value = "360";
+  if (!$("tLead").value) $("tLead").value = "full";
   const fullH = Math.ceil(EST.binKg / rate * 2) / 2;
-  $("estNote").textContent = `${m + 1}月（平均気温 約${MONTH_TEMP[m]}℃）：1時間に約${rate.toFixed(2)}kg、満タン(約${EST.binKg}kg)まで約${fullH}時間。※機種の仕様が分かるまでの仮の目安です。`;
+  $("estNote").textContent = `${m + 1}月（平均気温 約${MONTH_TEMP[m]}℃）：1時間に約${rate.toFixed(2)}kg、満タン(約${EST.binKg}kg、満タンで自動で止まる)まで約${fullH}時間。※CM-100Mのカタログ値(60Hz)からの目安です。`;
 }
-function leadMin() { return Number($("tLead").value || 360); }
+// 満タンまでの時間（30分単位で切り上げ）
+function fullLeadMin(m) { return Math.ceil(EST.binKg / kgPerHour(m) * 2) * 30; }
+function leadMin() {
+  const v = $("tLead").value || "full";
+  return v === "full" ? fullLeadMin(pickMonth()) : Number(v);
+}
 function preview() {
   const pk = pickupEpoch(), st = pk - leadMin() * 60, now = Date.now() / 1000;
   if (pk <= now + 60) { $("tPreview").innerHTML = '<span style="color:var(--danger)">取りに行く時刻が過ぎています</span>'; return; }
@@ -269,7 +277,7 @@ $("tSet").onclick = () => {
   const lead = leadMin(), pk = pickupEpoch();
   if (lead < 30) { toast("何時間前は0.5以上に"); return; }
   if (pk <= Date.now() / 1000 + 60) { toast("取りに行く時刻が過ぎています"); return; }
-  localStorage.setItem(LS + "leadMin", $("tLead").value);
+  localStorage.setItem(LS + "leadSel", $("tLead").value);
   localStorage.setItem(LS + "pickH", $("tHour").value);
   localStorage.setItem(LS + "pickM", $("tMin").value);
   if (send("TIMER_SET", { pickup: pk, lead })) toast("タイマーを送りました");
@@ -305,9 +313,6 @@ function renderIce() {
       `（${hrs(ice.lead)}時間前）<br><span class="sub">設定：${esc(ice.timerBy)}</span>`;
   } else {
     $("timerNow").textContent = "タイマーなし";
-  }
-  if (!localStorage.getItem(LS + "leadMin") && ice.lead && !renderIce.leadSet) {
-    renderIce.leadSet = true; $("tLead").value = String(Math.round(ice.lead / 30) * 30); preview();
   }
 }
 function renderSes() {
