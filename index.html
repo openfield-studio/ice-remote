@@ -246,7 +246,7 @@ function fillLead() {
   const keep = $("tLead").value || localStorage.getItem(LS + "leadSel") || "full";
   const m = pickMonth(), rate = kgPerHour(m);
   const fullMin = fullLeadMin(m);
-  let html = `<option value="full">満タンまで（${fullMin / 60}時間前から … 約${EST.binKg}kg）★おすすめ</option>`, fullMarked = false;
+  let html = `<option value="full">満タンまで（${fullMin / 60}時間前から … 約${EST.binKg}kg）</option>`, fullMarked = false;
   for (let min = 30; min <= 24 * 60; min += 30) {
     const kg = rate * min / 60, full = kg >= EST.binKg;
     const kgShow = Math.min(kg, EST.binKg), L = kgShow / EST.bulkKgPerL;
