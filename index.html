@@ -66,6 +66,10 @@
       <button class="primary" id="iceOn">すぐ起動</button>
       <button id="iceStop">停止</button>
     </div>
+    <div class="row" style="margin-top:6px">
+      <button id="icePress">製氷ボタン</button>
+    </div>
+    <div class="sub" style="margin-top:4px">製氷ボタン：運転中に、製氷が始まらないときだけ押す</div>
     <div class="sub" style="margin-top:6px">どちらも2回押しで確定。停止は「停止ボタン → 20分後に電源OFF」。電源OFFから5分は起動できません。</div>
   </section>
 
@@ -192,6 +196,7 @@ function twoStep(btn, label, fn) {
 }
 
 twoStep($("iceOn"), "すぐ起動", () => { if (send("ICE_ON")) toast("起動を送りました"); });
+twoStep($("icePress"), "製氷ボタン", () => { if (send("ICE_PRESS")) toast("製氷ボタンを送りました"); });
 twoStep($("iceStop"), "停止", () => { if (send("ICE_STOP")) toast("停止を送りました（20分後に電源OFF）"); });
 $("sesLock").onclick = () => { if (send("LOCK")) toast("施錠を送りました（10秒ほど）"); };
 twoStep($("sesUnlock"), "解錠", () => { if (send("UNLOCK")) toast("解錠を送りました（10秒ほど）"); });
@@ -314,14 +319,14 @@ function renderSes() {
 }
 function esc(s) { return String(s ?? "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c])); }
 const CMD_JA = { ON: "リレーON", OFF: "リレーOFF", ICE_STOP: "製氷 停止", "ICE_STOP(取りに行く時刻)": "製氷 停止（取りに行く時刻）", LOCK: "施錠", UNLOCK: "解錠", lock: "施錠", unlock: "解錠",
-  TIMER_CANCEL: "タイマー取り消し", ICE_ON: "製氷 起動" };
+  TIMER_CANCEL: "タイマー取り消し", ICE_ON: "製氷 起動", ICE_PRESS: "製氷ボタン" };
 function cmdJa(c) {
   if (CMD_JA[c]) return CMD_JA[c];
   return c.replace(/^TIMER /, "タイマー ").replace(/^LEAD /, "何時間前 ");
 }
 function resJa(r) {
   return String(r).replace(/^relay offline/, "電源ユニットにつながらない").replace(/^relay not configured/, "電源ユニット未設定")
-    .replace(/^stopping/, "停止処理中").replace(/^wait (\d+)/, (m, n) => `保護中（あと${Math.ceil(n / 60)}分）`)
+    .replace(/^stopping/, "停止処理中").replace(/^off$/, "電源OFF中").replace(/^wait (\d+)/, (m, n) => `保護中（あと${Math.ceil(n / 60)}分）`)
     .replace(/^skipped \(pickup passed\)/, "起動できないまま時刻を過ぎた").replace(/（待って再試行）|（再試行）/, "→再試行")
     .replace(/^busy/, "前の操作の途中").replace(/^no uplink/, "回線なし").replace(/^timeout/, "時間切れ");
 }
