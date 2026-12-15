@@ -242,8 +242,8 @@ function kgPerHour(month) {
 }
 function pickMonth() { const v = $("tDate").value; return v ? Number(v.split("-")[1]) - 1 : new Date().getMonth(); }
 function fillLead() {
-  // 既定は「満タンまで」（その月の気温で時間が変わる）。選び直したらその値を覚える（leadSel）
-  const keep = $("tLead").value || localStorage.getItem(LS + "leadSel") || "full";
+  // 既定は2時間前。選び直したらその値を覚える（leadSel）。「満タンまで」はその月の気温で時間が変わる
+  const keep = $("tLead").value || localStorage.getItem(LS + "leadSel") || "120";
   const m = pickMonth(), rate = kgPerHour(m);
   const fullMin = fullLeadMin(m);
   let html = `<option value="full">満タンまで（${fullMin / 60}時間前から … 約${EST.binKg}kg）</option>`, fullMarked = false;
@@ -256,14 +256,14 @@ function fillLead() {
   }
   $("tLead").innerHTML = html;
   $("tLead").value = keep;
-  if (!$("tLead").value) $("tLead").value = "full";
+  if (!$("tLead").value) $("tLead").value = "120";
   const fullH = Math.ceil(EST.binKg / rate * 2) / 2;
   $("estNote").textContent = `${m + 1}月（平均気温 約${MONTH_TEMP[m]}℃）：1時間に約${rate.toFixed(2)}kg、満タン(約${EST.binKg}kg、満タンで自動で止まる)まで約${fullH}時間。※CM-100Mのカタログ値(60Hz)からの目安です。`;
 }
 // 満タンまでの時間（30分単位で切り上げ）
 function fullLeadMin(m) { return Math.ceil(EST.binKg / kgPerHour(m) * 2) * 30; }
 function leadMin() {
-  const v = $("tLead").value || "full";
+  const v = $("tLead").value || "120";
   return v === "full" ? fullLeadMin(pickMonth()) : Number(v);
 }
 function preview() {
