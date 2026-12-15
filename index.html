@@ -271,7 +271,9 @@ function preview() {
   if (pk <= now + 60) { $("tPreview").innerHTML = '<span style="color:var(--danger)">取りに行く時刻が過ぎています</span>'; return; }
   $("tPreview").textContent = `→ 起動 ${fmt(st)}　取りに行く ${fmt(pk)}` + (st <= now ? "（すぐ起動します）" : "");
 }
-for (const id of ["tHour", "tMin", "tLead"]) $(id).oninput = preview;
+// 選んだらすぐ覚える（タイマー設定を押さなくても、次に開いたときの既定になる）
+const SAVE_KEY = { tHour: "pickH", tMin: "pickM", tLead: "leadSel" };
+for (const id of ["tHour", "tMin", "tLead"]) $(id).oninput = () => { localStorage.setItem(LS + SAVE_KEY[id], $(id).value); preview(); };
 $("tDate").oninput = () => { fillLead(); preview(); };
 $("tSet").onclick = () => {
   const lead = leadMin(), pk = pickupEpoch();
