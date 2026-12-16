@@ -357,6 +357,8 @@ function cmdJa(c) {
   let r;
   if ((r = /^RUN (\S+) (\d+)h$/.exec(c))) return `${r[1]}　${r[2]}時間運転`;
   if ((r = /^AUTO_OFF (\S+)$/.exec(c))) return `${r[1]}　自動OFF`;
+  if ((r = /^ICE_FAN_ON (\S+)$/.exec(c))) return `${r[1]}　ON（製氷機と連動）`;
+  if ((r = /^ICE_FAN_LATER (\S+)$/.exec(c))) return `${r[1]}　30分後にOFF（製氷機が停止）`;
   if ((r = /^PROG_(SET|DEL) (\d+)$/.exec(c))) return `プログラムタイマー${r[2]} ${r[1] === "SET" ? "変更" : "削除"}`;
   const s = /^SONOFF (\S+) (.*)$/.exec(c);
   if (s) {
