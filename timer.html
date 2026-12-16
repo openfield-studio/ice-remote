@@ -1,0 +1,210 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#0f172a">
+<title>プログラムタイマー</title>
+<style>
+  :root{--bg:#0f172a;--card:#1e293b;--line:#334155;--text:#e2e8f0;--sub:#94a3b8;--on:#22c55e;--off:#64748b;--warn:#f59e0b;--danger:#ef4444;--accent:#38bdf8}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--text);font-family:system-ui,-apple-system,"Hiragino Sans","Noto Sans JP",sans-serif;font-size:16px}
+  header{display:flex;align-items:center;gap:10px;padding:12px 16px;position:sticky;top:0;background:var(--bg);border-bottom:1px solid var(--line);z-index:2}
+  header h1{font-size:18px;margin:0;flex:1}
+  header a{color:var(--accent);text-decoration:none;font-size:15px}
+  .badge{font-size:13px;padding:3px 10px;border-radius:999px;background:var(--off)}
+  .badge.on{background:var(--on);color:#04210f}
+  .badge.warn{background:var(--warn);color:#2a1a00}
+  main{padding:12px;max-width:560px;margin:0 auto;display:grid;gap:12px}
+  .card{background:var(--card);border-radius:14px;padding:14px}
+  .card.dirty{outline:2px solid var(--warn)}
+  .card.disabled{opacity:.7}
+  .row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+  .sub{color:var(--sub);font-size:14px}
+  button{font:inherit;border:0;border-radius:10px;padding:12px 14px;background:#334155;color:var(--text);flex:1;min-width:100px;cursor:pointer}
+  button.primary{background:var(--accent);color:#04202e;font-weight:700}
+  button.danger{background:var(--danger);color:#fff}
+  button.armed{outline:3px solid var(--warn)}
+  select,input{font:inherit;background:#0b1220;color:var(--text);border:1px solid var(--line);border-radius:8px;padding:10px}
+  label{display:flex;flex-direction:column;gap:4px;font-size:14px;color:var(--sub);flex:1;min-width:110px}
+  .chk{flex-direction:row;align-items:center;gap:10px;color:var(--text);font-weight:700;font-size:16px;flex:0 0 auto;min-width:auto}
+  .chk input{width:26px;height:26px}
+  #toast{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);background:#020617;border:1px solid var(--line);padding:10px 16px;border-radius:10px;display:none;z-index:5}
+  .hide{display:none}
+</style>
+</head>
+<body>
+<header>
+  <a href="index.html">← 戻る</a>
+  <h1>プログラムタイマー</h1>
+  <span id="conn" class="badge">接続中…</span>
+</header>
+<main>
+  <div id="noPw" class="card hide">接続設定に「プログラムタイマー用パスワード」が入っていません。<br>
+    <a href="index.html" style="color:var(--accent)">リモコンに戻って</a>、接続設定で入れてください。</div>
+  <div class="card sub">
+    チェックが入っているものだけ動きます。指定時刻にONにして、運転時間がたったらOFFにします。<br>
+    ボードの時計で動くので、回線（LTE）がつながっていないあいだは動きません。毎月の29〜31日は、その日がない月は動きません。
+  </div>
+  <div id="list"></div>
+  <button class="primary" id="add">＋ タイマーを追加</button>
+</main>
+<div id="toast"></div>
+
+<script src="https://unpkg.com/mqtt@5/dist/mqtt.min.js"></script>
+<script>
+"use strict";
+const $ = id => document.getElementById(id);
+const LS = "iceRemote.";
+const DEFAULTS = { url: "wss://test.mosquitto.org:8081", user: "", pass: "", base: "" };
+const cfg = k => localStorage.getItem(LS + k) ?? DEFAULTS[k];
+const pw = () => localStorage.getItem(LS + "progpw") || "";
+const who = () => localStorage.getItem(LS + "name") || "";
+const WD = ["日", "月", "火", "水", "木", "金", "土"];
+const PROG_MAX = 16;
+let client = null, base = "", online = false, sons = [], progs = [], boardHasPw = true;
+const drafts = {};   // i → 編集中の値（保存前）
+
+function toast(msg) {
+  const t = $("toast"); t.textContent = msg; t.style.display = "block";
+  clearTimeout(toast._h); toast._h = setTimeout(() => t.style.display = "none", 3500);
+}
+function esc(s) { return String(s ?? "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c])); }
+const pad = n => String(n).padStart(2, "0");
+function send(cmd, extra) {
+  if (!who()) { toast("リモコンの画面で先に名前を入れてください"); return false; }
+  if (!client || !client.connected) { toast("つながっていません"); return false; }
+  client.publish(base + "/set", JSON.stringify({ cmd, by: who(), pw: pw(), ...extra }), { qos: 1 });
+  return true;
+}
+function setConn() {
+  const b = $("conn");
+  if (!client || !client.connected) { b.textContent = "未接続"; b.className = "badge warn"; return; }
+  b.textContent = online ? "ボード オンライン" : "ボード オフライン";
+  b.className = "badge" + (online ? " on" : " warn");
+}
+function opts(list, sel) { return list.map(([v, t]) => `<option value="${esc(v)}"${String(v) === String(sel) ? " selected" : ""}>${esc(t)}</option>`).join(""); }
+function devName(mac) { const d = sons.find(x => x.mac === mac); return d ? d.name : mac; }
+
+function render() {
+  if (document.activeElement && /INPUT|SELECT/.test(document.activeElement.tagName) && $("list").contains(document.activeElement)) { render._later = true; return; }
+  const all = progs.map(g => ({ ...g, saved: true }));
+  for (const i of Object.keys(drafts)) if (!all.find(g => g.i == i)) all.push({ ...drafts[i], saved: false });
+  all.sort((a, b) => a.i - b.i);
+  if (!all.length) { $("list").innerHTML = '<div class="card sub">まだありません。「タイマーを追加」で作れます。</div>'; return; }
+  const devs = [...sons].sort((a, b) => a.name.localeCompare(b.name, "ja"));
+  $("list").innerHTML = all.map(g0 => {
+    const g = { ...g0, ...(drafts[g0.i] || {}) };
+    const dirty = !g0.saved || !!drafts[g0.i];
+    const dOpts = devs.map(d => [d.mac, d.name || d.mac]);
+    if (g.mac && !devs.find(d => d.mac === g.mac)) dOpts.push([g.mac, g.mac + "（見つかっていない）"]);
+    const dayHtml = g.f === "w" ? `<label>曜日<select data-k="d">${opts(WD.map((w, i) => [i, w + "曜日"]), g.d)}</select></label>`
+      : g.f === "m" ? `<label>日にち<select data-k="d">${opts(Array.from({ length: 31 }, (_, i) => [i + 1, (i + 1) + "日"]), g.d)}</select></label>` : "";
+    const [hh, mm] = (g.t || "06:00").split(":");
+    return `<div class="card${dirty ? " dirty" : ""}${g.en ? "" : " disabled"}" data-i="${g.i}">
+      <div class="row" style="justify-content:space-between">
+        <label class="chk"><input type="checkbox" data-k="en"${g.en ? " checked" : ""}>作動</label>
+        <span class="sub">No.${g.i + 1}${dirty ? "（未保存）" : ""}</span>
+      </div>
+      <div class="row" style="margin-top:8px"><label>機器<select data-k="mac">${g.mac ? "" : '<option value="">選んでください</option>'}${opts(dOpts, g.mac)}</select></label></div>
+      <div class="row" style="margin-top:6px">
+        <label>くり返し<select data-k="f">${opts([["d", "毎日"], ["w", "毎週"], ["m", "毎月"]], g.f)}</select></label>${dayHtml}
+      </div>
+      <div class="row" style="margin-top:6px">
+        <label>指定時刻（時）<select data-k="hh">${opts(Array.from({ length: 24 }, (_, i) => [pad(i), i + "時"]), hh)}</select></label>
+        <label>（分）<select data-k="mm">${opts(Array.from({ length: 12 }, (_, i) => [pad(i * 5), pad(i * 5) + "分"]), mm)}</select></label>
+        <label>運転時間<select data-k="h">${opts(Array.from({ length: 24 }, (_, i) => [i + 1, (i + 1) + "時間"]), g.h)}</select></label>
+      </div>
+      <div class="row" style="margin-top:10px">
+        <button class="primary" data-act="save">保存</button>
+        <button data-act="del">${g0.saved ? "削除" : "やめる"}</button>
+      </div>
+    </div>`;
+  }).join("");
+}
+function cardVal(card) {
+  const q = k => card.querySelector(`[data-k=${k}]`);
+  const v = { i: Number(card.dataset.i), en: q("en").checked ? 1 : 0, mac: q("mac").value, f: q("f").value,
+    d: q("d") ? Number(q("d").value) : 0, t: `${q("hh").value}:${q("mm").value}`, h: Number(q("h").value) };
+  if (v.f === "w" && !q("d")) v.d = new Date().getDay();
+  if (v.f === "m" && !q("d")) v.d = 1;
+  return v;
+}
+$("list").addEventListener("change", ev => {
+  const card = ev.target.closest(".card[data-i]");
+  if (!card) return;
+  const v = cardVal(card), saved = progs.find(g => g.i === v.i);
+  // 保存済みのものはチェックだけならすぐ送る
+  if (ev.target.dataset.k === "en" && saved && !drafts[v.i]) {
+    if (send("PROG_SET", { ...saved, en: v.en })) toast(v.en ? "作動にしました" : "停止にしました");
+    else ev.target.checked = !ev.target.checked;
+    return;
+  }
+  drafts[v.i] = v;
+  render();
+});
+$("list").addEventListener("focusout", () => setTimeout(() => { if (render._later) { render._later = false; render(); } }, 0));
+$("list").addEventListener("click", ev => {
+  const card = ev.target.closest(".card[data-i]"), act = ev.target.dataset.act;
+  if (!card || !act) return;
+  const v = cardVal(card), saved = progs.find(g => g.i === v.i);
+  if (act === "save") {
+    if (!v.mac) { toast("機器を選んでください"); return; }
+    drafts[v.i] = v;
+    if (send("PROG_SET", v)) toast("保存を送りました");   // 入力中の印はボードが受け付けたら消える
+  } else if (act === "del") {
+    if (!saved) { delete drafts[v.i]; render(); return; }
+    const b = ev.target;
+    if (!b.classList.contains("armed")) {
+      b.classList.add("armed"); b.textContent = "もう一度押すと削除";
+      setTimeout(() => { b.classList.remove("armed"); b.textContent = "削除"; }, 4000);
+      return;
+    }
+    if (send("PROG_DEL", { i: v.i })) { delete drafts[v.i]; toast("削除を送りました"); }
+  }
+});
+$("add").onclick = () => {
+  const used = new Set([...progs.map(g => g.i), ...Object.keys(drafts).map(Number)]);
+  let i = 0;
+  while (used.has(i) && i < PROG_MAX) i++;
+  if (i >= PROG_MAX) { toast(`タイマーは${PROG_MAX}個までです`); return; }
+  drafts[i] = { i, en: 1, mac: "", f: "d", d: 0, t: "06:00", h: 1 };
+  render();
+  setTimeout(() => document.querySelector(`.card[data-i="${i}"]`)?.scrollIntoView({ behavior: "smooth", block: "center" }), 50);
+};
+
+const RES = { "bad password": "パスワードが違います（接続設定を確かめてください）", "no password set": "ボードにパスワードが設定されていません",
+  "bad value": "設定の値がおかしいです", "bad index": "番号がおかしいです" };
+function connect() {
+  base = cfg("base");
+  if (!base) { toast("リモコンの接続設定でベース名を入れてください"); setConn(); return; }
+  const o = { clean: true, reconnectPeriod: 5000, connectTimeout: 15000, clientId: "timer-" + Math.random().toString(16).slice(2, 10) };
+  if (cfg("user")) { o.username = cfg("user"); o.password = cfg("pass"); }
+  client = mqtt.connect(cfg("url"), o);
+  client.on("connect", () => { client.subscribe([base + "/status", base + "/sonoff", base + "/prog", base + "/log"], { qos: 1 }); setConn(); });
+  client.on("close", setConn);
+  client.on("offline", setConn);
+  client.on("message", (topic, buf) => {
+    const sub = topic.slice(base.length + 1), txt = buf.toString();
+    try {
+      if (sub === "status") { online = txt === "online"; setConn(); }
+      else if (sub === "sonoff") { sons = JSON.parse(txt).list || []; render(); }
+      else if (sub === "prog") {
+        const j = JSON.parse(txt); progs = j.list || []; boardHasPw = !!j.pw;
+        const same = (a, b) => ["mac", "en", "f", "d", "t", "h"].every(k => String(a[k]) === String(b[k]));
+        for (const i of Object.keys(drafts)) { const g = progs.find(x => x.i == i); if (g && same(g, drafts[i])) delete drafts[i]; }
+        render();
+      }
+      else if (sub === "log") {
+        const e = JSON.parse(txt);
+        if (/^PROG_/.test(e.cmd) && e.by === who()) toast(e.result === "ok" ? "ボードに保存しました" : (RES[e.result] || e.result));
+      }
+    } catch (e) { console.warn(sub, e); }
+  });
+}
+$("noPw").classList.toggle("hide", !!pw());
+$("add").disabled = !pw();
+render(); setConn(); connect();
+</script>
+</body>
+</html>

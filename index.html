@@ -36,6 +36,21 @@
   #toast{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);background:#020617;border:1px solid var(--line);padding:10px 16px;border-radius:10px;display:none;z-index:5}
   details summary{cursor:pointer;color:var(--sub)}
   .hide{display:none}
+  .dev{border-top:1px solid var(--line);padding:10px 0}
+  .dev:first-of-type{border-top:0;padding-top:0}
+  .dev .nm{font-weight:700;flex:1;min-width:120px}
+  .dev .st{font-size:14px;padding:3px 12px;border-radius:999px;background:#334155;white-space:nowrap}
+  .dev .st.on{background:var(--on);color:#04210f}
+  .dev .st.na{background:transparent;color:var(--warn);padding:3px 0}
+  .dev.off-line .nm{color:var(--sub)}
+  .dev button.sm{flex:0 0 auto;min-width:64px;padding:10px 12px}
+  .dev details{margin-top:8px}
+  .dev .box{display:grid;gap:8px;margin-top:8px;padding:10px;border-radius:10px;background:#0b1220}
+  .days{display:flex;gap:4px;flex-wrap:wrap}
+  .days span{padding:6px 8px;border-radius:8px;background:#334155;font-size:13px;cursor:pointer;user-select:none}
+  .days span.on{background:var(--accent);color:#04202e;font-weight:700}
+  .tmr{display:grid;gap:6px;padding:8px 0;border-top:1px dashed var(--line)}
+  .tmr:first-child{border-top:0}
 </style>
 </head>
 <body>
@@ -108,6 +123,13 @@
   </section>
 
   <section class="card">
+    <h2>電灯・換気扇</h2>
+    <div id="sonList" class="sub">まだ情報がありません（ボードがつながると出ます）</div>
+    <div class="row hide" id="progLinkRow" style="margin-top:12px"><a href="timer.html" style="flex:1;text-decoration:none">
+      <button style="width:100%">プログラムタイマー</button></a></div>
+  </section>
+
+  <section class="card">
     <h2>操作の記録</h2>
     <ul id="hist"><li class="sub">まだありません</li></ul>
   </section>
@@ -120,6 +142,7 @@
         <label>ユーザー名<input id="sUser" autocomplete="off"></label>
         <label>パスワード<input id="sPass" type="password" autocomplete="off"></label>
         <label>ベース名<input id="sBase" autocomplete="off"></label>
+        <label>プログラムタイマー用パスワード（設定する人だけ）<input id="sPw" type="password" autocomplete="off"></label>
         <button class="primary" id="sSave">保存して接続し直す</button>
         <div class="sub" id="devInfo"></div>
       </div>
@@ -145,7 +168,9 @@ const DEFAULTS = { url: "wss://test.mosquitto.org:8081", user: "", pass: "", bas
 const cfg = k => localStorage.getItem(LS + k) ?? DEFAULTS[k];
 
 let client = null, base = "", online = false;
-let ice = null, ses = null, info = null;
+let ice = null, ses = null, info = null, sons = [];
+const sonOpen = {};   // 開いている設定（mac → true）
+const sonRunSel = {}; // 換気扇の運転時間の選択（mac → 時間）
 
 function toast(msg) {
   const t = $("toast"); t.textContent = msg; t.style.display = "block";
@@ -329,12 +354,27 @@ const CMD_JA = { ON: "リレーON", OFF: "リレーOFF", ICE_STOP: "製氷 停�
   TIMER_CANCEL: "タイマー取り消し", ICE_ON: "製氷 起動", ICE_PRESS: "製氷ボタン" };
 function cmdJa(c) {
   if (CMD_JA[c]) return CMD_JA[c];
+  let r;
+  if ((r = /^RUN (\S+) (\d+)h$/.exec(c))) return `${r[1]}　${r[2]}時間運転`;
+  if ((r = /^AUTO_OFF (\S+)$/.exec(c))) return `${r[1]}　自動OFF`;
+  if ((r = /^PROG_(SET|DEL) (\d+)$/.exec(c))) return `プログラムタイマー${r[2]} ${r[1] === "SET" ? "変更" : "削除"}`;
+  const s = /^SONOFF (\S+) (.*)$/.exec(c);
+  if (s) {
+    const t = s[2];
+    const what = /^Power On$/i.test(t) ? "ON" : /^Power Off$/i.test(t) ? "OFF"
+      : /PowerOnState (\d)/i.test(t) ? "電源を入れたとき→" + (POS_JA[RegExp.$1] ?? RegExp.$1)
+      : /^Backlog DeviceName/i.test(t) ? "名前の変更" : t;
+    return `${s[1]}　${what}`;
+  }
   return c.replace(/^TIMER /, "タイマー ").replace(/^LEAD /, "何時間前 ");
 }
 function resJa(r) {
   return String(r).replace(/^relay offline/, "電源ユニットにつながらない").replace(/^relay not configured/, "電源ユニット未設定")
     .replace(/^stopping/, "停止処理中").replace(/^off$/, "電源OFF中").replace(/^wait (\d+)/, (m, n) => `保護中（あと${Math.ceil(n / 60)}分）`)
     .replace(/^skipped \(pickup passed\)/, "起動できないまま時刻を過ぎた").replace(/（待って再試行）|（再試行）/, "→再試行")
+    .replace(/^not allowed/, "許可していない命令").replace(/^bad password/, "パスワードが違う")
+    .replace(/^no password set/, "ボードにパスワードが未設定").replace(/^no clock/, "時刻が分からない（回線待ち）")
+    .replace(/^bad value/, "設定の値がおかしい").replace(/^full/, "いっぱい").replace(/^offline$/, "つながらない").replace(/^error (-?\d+)/, "応答なし($1)")
     .replace(/^busy/, "前の操作の途中").replace(/^no uplink/, "回線なし").replace(/^timeout/, "時間切れ");
 }
 function renderHist(arr) {
@@ -346,6 +386,77 @@ function renderHist(arr) {
     return `<li><span class="t">${e.t ? fmt(e.t) : "-"}</span><span><b>${esc(e.by)}</b>　${esc(cmdJa(e.cmd))}${res}</span></li>`;
   }).join("");
 }
+
+// ---- 電灯・換気扇（Sonoff / Tasmota） ----
+const POS_JA = { 0: "いつもOFF", 1: "いつもON", 3: "前の状態" };
+const isFan = d => /換気扇/.test(d.name || "");
+function leftJa(until) {
+  const m = Math.max(0, Math.ceil((until - Date.now() / 1000) / 60));
+  return m >= 60 ? `${Math.floor(m / 60)}時間${m % 60 ? (m % 60) + "分" : ""}` : `${m}分`;
+}
+function sonSend(mac, tas) { return send("SONOFF", { mac, tas }); }
+function sonSorted() { return [...sons].sort((a, b) => a.name.localeCompare(b.name, "ja")); }
+function renderSon() {
+  const el = $("sonList");
+  if (!sons.length) { el.className = "sub"; el.textContent = "見つかっていません（Sonoffがボードにつながると出ます）"; return; }
+  // 入力中のところは作り直さない
+  if (el.contains(document.activeElement) && /INPUT|SELECT/.test(document.activeElement.tagName)) { renderSon._later = true; return; }
+  el.className = "";
+  el.innerHTML = sonSorted().map(d => {
+    const st = !d.online ? '<span class="st na">応答なし</span>'
+      : `<span class="st${d.on ? " on" : ""}">${d.on ? "ON" : "OFF"}</span>`;
+    return `<div class="dev${d.online ? "" : " off-line"}" data-mac="${d.mac}">
+      <div class="row">
+        <span class="nm">${esc(d.name || d.mac)}</span>${st}
+        <button class="sm" data-act="on">ON</button><button class="sm" data-act="off">OFF</button>
+      </div>
+      ${isFan(d) ? `<div class="row" style="margin-top:6px"><label style="flex-direction:row;align-items:center;gap:8px">運転時間
+        <select data-act="runH" style="flex:1">${["", ...Array.from({ length: 24 }, (_, i) => i + 1)].map(h =>
+          `<option value="${h}"${String(sonRunSel[d.mac] ?? "") === String(h) ? " selected" : ""}>${h ? h + "時間でOFF" : "なし（ずっとON）"}</option>`).join("")}</select></label></div>` : ""}
+      ${d.until && d.on ? `<div class="sub" style="margin-top:4px">あと${leftJa(d.until)}で自動OFF</div>` : ""}
+      <details${sonOpen[d.mac] ? " open" : ""}><summary>設定（電源を入れたとき：${POS_JA[d.pos] ?? "?"}）</summary>
+        <div class="box">
+          <label>電源を入れたとき（停電のあとなど）
+            <select data-act="pos">${[0, 1, 3].map(v => `<option value="${v}"${d.pos === v ? " selected" : ""}>${POS_JA[v]}</option>`).join("")}</select></label>
+          <div class="row"><label style="flex:3">名前<input data-act="nameIn" value="${esc(d.name)}"></label>
+            <button class="sm" data-act="name" style="align-self:flex-end">変更</button></div>
+        </div>
+      </details>
+    </div>`;
+  }).join("");
+}
+$("sonList").addEventListener("click", ev => {
+  const dev = ev.target.closest(".dev");
+  if (!dev) return;
+  const mac = dev.dataset.mac, d = sons.find(x => x.mac === mac) || {};
+  const day = ev.target.closest(".days span");
+  if (day) { day.classList.toggle("on"); return; }
+  const act = ev.target.dataset.act;
+  if (act === "on" && Number(sonRunSel[mac]) > 0) {
+    const h = Number(sonRunSel[mac]);
+    if (send("SON_RUN", { mac, h })) toast(`${d.name}：ON（${h}時間でOFF）を送りました`);
+  } else if (act === "on" || act === "off") {
+    if (sonSend(mac, act === "on" ? "Power On" : "Power Off")) toast(`${d.name}：${act === "on" ? "ON" : "OFF"}を送りました`);
+  } else if (act === "name") {
+    const nm = dev.querySelector("[data-act=nameIn]").value.replace(/[;"\\]/g, "").trim();
+    if (!nm) return;
+    if (sonSend(mac, `Backlog DeviceName ${nm}; FriendlyName1 ${nm}`)) toast("名前の変更を送りました");
+  }
+});
+$("sonList").addEventListener("change", ev => {
+  const dev = ev.target.closest(".dev");
+  if (dev && ev.target.dataset.act === "runH") { sonRunSel[dev.dataset.mac] = ev.target.value; return; }
+  if (!dev || ev.target.dataset.act !== "pos") return;
+  const v = Number(ev.target.value);
+  // Mem2 は電灯の「素早く2回通電で切り替え」用（使っていない機器では何もしない）
+  if (sonSend(dev.dataset.mac, `Backlog PowerOnState ${v}; Mem2 ${v === 1 ? 1 : 0}`)) toast(`電源を入れたとき：${POS_JA[v]} を送りました`);
+});
+$("sonList").addEventListener("toggle", ev => {
+  const dev = ev.target.closest(".dev");
+  if (dev && ev.target.tagName === "DETAILS") sonOpen[dev.dataset.mac] = ev.target.open;
+}, true);
+$("sonList").addEventListener("focusout", () => setTimeout(() => { if (renderSon._later) { renderSon._later = false; renderSon(); } }, 0));
+function onSonResp(r) { if (r.st !== 200) toast("電灯・換気扇：応答がありません"); }
 
 // ---- 接続 ----
 function connect() {
@@ -367,6 +478,8 @@ function connect() {
       else if (sub === "ice") { ice = JSON.parse(txt); renderIce(); }
       else if (sub === "sesame") { ses = JSON.parse(txt); renderSes(); }
       else if (sub === "history") renderHist(JSON.parse(txt));
+      else if (sub === "sonoff") { sons = JSON.parse(txt).list || []; renderSon(); }
+      else if (sub === "sonoff_resp") onSonResp(JSON.parse(txt));
       else if (sub === "info") { info = JSON.parse(txt); $("devInfo").textContent =
         `ボード v${info.fw}　回線 ${info.uplink}　電波 ${info.rssi}　電池 ${info.bat}V`; }
       else if (sub === "log") {
@@ -379,10 +492,15 @@ function connect() {
 
 function loadSetupForm() {
   $("sUrl").value = cfg("url"); $("sUser").value = cfg("user"); $("sPass").value = cfg("pass"); $("sBase").value = cfg("base");
+  $("sPw").value = localStorage.getItem(LS + "progpw") || "";
+  $("progLinkRow").classList.toggle("hide", !localStorage.getItem(LS + "progpw"));
 }
 $("sSave").onclick = () => {
   for (const [k, id] of [["url", "sUrl"], ["user", "sUser"], ["pass", "sPass"], ["base", "sBase"]])
     localStorage.setItem(LS + k, $(id).value.trim());
+  const pw = $("sPw").value.trim();
+  if (pw) localStorage.setItem(LS + "progpw", pw); else localStorage.removeItem(LS + "progpw");
+  $("progLinkRow").classList.toggle("hide", !pw);
   $("setupBox").open = false; connect();
 };
 
@@ -396,6 +514,7 @@ let lastDay = new Date().getDate();
 setInterval(() => {
   if (new Date().getDate() !== lastDay) { lastDay = new Date().getDate(); fillDates(); fillLead(); }
   preview(); if (ice) renderIce();
+  if (sons.some(d => d.until)) renderSon();   // 残り時間の表示を進める
 }, 30000);
 </script>
 </body>
