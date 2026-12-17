@@ -158,11 +158,12 @@ const $ = id => document.getElementById(id);
 const LS = "iceRemote.";
 const DEFAULTS = { url: "wss://test.mosquitto.org:8081", user: "", pass: "", base: "" };
 
-// 初回はURLの # で設定を受け取れる（例 #base=xxx&url=wss://...&user=..&pass=..）
+// 初回はURLの # で設定を受け取れる（例 #base=xxx&url=wss://...&user=..&pass=..&name=..&key=..）
+// name と key（その人の合言葉）はセットで渡す。key がある端末は名前を変えられない（署名が合わなくなるため）
 (function importHash() {
   if (!location.hash) return;
   const p = new URLSearchParams(location.hash.slice(1));
-  for (const k of ["url", "user", "pass", "base"]) if (p.has(k)) localStorage.setItem(LS + k, p.get(k));
+  for (const k of ["url", "user", "pass", "base", "name", "key"]) if (p.has(k)) localStorage.setItem(LS + k, p.get(k));
   history.replaceState(null, "", location.pathname + location.search);
 })();
 const cfg = k => localStorage.getItem(LS + k) ?? DEFAULTS[k];
@@ -187,11 +188,28 @@ function fmt(t) {
   return `${day} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
 }
 
+// ---- 命令の署名（この端末の人の合言葉で HMAC-SHA256。合言葉そのものは送らない） ----
+const hexToBytes = h => new Uint8Array((h.match(/../g) || []).map(b => parseInt(b, 16)));
+const bytesToHex = b => [...b].map(x => x.toString(16).padStart(2, "0")).join("");
+let signKey = null, signKeyHex = "";
+async function signed(obj) {
+  const body = JSON.stringify({ ...obj, ts: Math.floor(Date.now() / 1000) });
+  const k = localStorage.getItem(LS + "key") || "";
+  if (!/^[0-9a-f]{64}$/.test(k)) return body;            // 合言葉なし → 署名なし（ボードが受け付けない設定なら断られる）
+  if (k !== signKeyHex) {
+    signKey = await crypto.subtle.importKey("raw", hexToBytes(k), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+    signKeyHex = k;
+  }
+  const sig = new Uint8Array(await crypto.subtle.sign("HMAC", signKey, new TextEncoder().encode(body)));
+  return bytesToHex(sig) + " " + body;
+}
+
 // ---- 操作する人 ----
 function who() { return localStorage.getItem(LS + "name") || ""; }
 function showWho() {
   $("whoName").textContent = who() || "未設定";
   $("whoEdit").classList.toggle("hide", !!who());
+  $("whoChange").classList.toggle("hide", !!localStorage.getItem(LS + "key"));   // 合言葉のある端末は名前固定
 }
 $("whoChange").onclick = () => { $("whoEdit").classList.remove("hide"); $("whoInput").value = who(); $("whoInput").focus(); };
 $("whoSave").onclick = () => {
@@ -204,7 +222,8 @@ $("whoSave").onclick = () => {
 function send(cmd, extra = {}) {
   if (!who()) { toast("先に名前を入れてください"); $("whoChange").onclick(); return false; }
   if (!client || !client.connected) { toast("つながっていません"); return false; }
-  client.publish(base + "/set", JSON.stringify({ cmd, by: who(), ...extra }), { qos: 1 });
+  const c = client;
+  signed({ cmd, by: who(), ...extra }).then(m => c.publish(base + "/set", m, { qos: 1 })).catch(e => toast("送れませんでした：" + e.message));
   return true;
 }
 
@@ -357,6 +376,8 @@ function cmdJa(c) {
   let r;
   if ((r = /^RUN (\S+) (\d+)h$/.exec(c))) return `${r[1]}　${r[2]}時間運転`;
   if ((r = /^AUTO_OFF (\S+)$/.exec(c))) return `${r[1]}　自動OFF`;
+  if ((r = /^CAP_OFF (\S+)$/.exec(c))) return `${r[1]}　自動OFF（消し忘れ防止）`;
+  if ((r = /^CAP_SET (\S+) (\d+)h$/.exec(c))) return `消し忘れ防止　${r[1]}　${r[2] === "0" ? "しない" : r[2] + "時間"}`;
   if ((r = /^ICE_FAN_ON (\S+)$/.exec(c))) return `${r[1]}　ON（製氷機と連動）`;
   if ((r = /^ICE_FAN_LATER (\S+)$/.exec(c))) return `${r[1]}　30分後にOFF（製氷機が停止）`;
   if ((r = /^PROG_(SET|DEL) (\d+)$/.exec(c))) return `プログラムタイマー${r[2]} ${r[1] === "SET" ? "変更" : "削除"}`;
@@ -377,6 +398,9 @@ function resJa(r) {
     .replace(/^not allowed/, "許可していない命令").replace(/^bad password/, "パスワードが違う")
     .replace(/^no password set/, "ボードにパスワードが未設定").replace(/^no clock/, "時刻が分からない（回線待ち）")
     .replace(/^bad value/, "設定の値がおかしい").replace(/^full/, "いっぱい").replace(/^offline$/, "つながらない").replace(/^error (-?\d+)/, "応答なし($1)")
+    .replace(/^rejected: (unsigned|unknown user)/, "受け付けない（この端末は未登録。セットアップのQRを読み直してください）")
+    .replace(/^rejected: bad signature/, "受け付けない（合言葉が違う）").replace(/^rejected: stale/, "受け付けない（スマホの時計がずれている）")
+    .replace(/^rejected: replay/, "受け付けない（同じ命令の送り直し）").replace(/^rejected: no clock/, "受け付けない（ボードの時刻が分からない）")
     .replace(/^busy/, "前の操作の途中").replace(/^no uplink/, "回線なし").replace(/^timeout/, "時間切れ");
 }
 function renderHist(arr) {

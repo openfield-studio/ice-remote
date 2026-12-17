@@ -48,6 +48,12 @@
   </div>
   <div id="list"></div>
   <button class="primary" id="add">＋ タイマーを追加</button>
+  <div class="card">
+    <div style="font-weight:700;font-size:17px">消し忘れ防止（自動OFF）</div>
+    <div class="sub" style="margin:6px 0 4px">ONになってから（リモコン・本体のボタン・壁のスイッチどれでも）この時間がたったら自動でOFFにします。
+      ○時間運転・プログラムタイマー・製氷機との連動で動いているあいだは、そちらの終わる時刻が優先です。選ぶとすぐ保存されます。</div>
+    <div id="caps"></div>
+  </div>
 </main>
 <div id="toast"></div>
 
@@ -62,7 +68,7 @@ const pw = () => localStorage.getItem(LS + "progpw") || "";
 const who = () => localStorage.getItem(LS + "name") || "";
 const WD = ["日", "月", "火", "水", "木", "金", "土"];
 const PROG_MAX = 16;
-let client = null, base = "", online = false, sons = [], progs = [], boardHasPw = true;
+let client = null, base = "", online = false, sons = [], progs = [], caps = [], boardHasPw = true;
 const drafts = {};   // i → 編集中の値（保存前）
 
 function toast(msg) {
@@ -71,10 +77,26 @@ function toast(msg) {
 }
 function esc(s) { return String(s ?? "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c])); }
 const pad = n => String(n).padStart(2, "0");
+// ---- 命令の署名（この端末の人の合言葉で HMAC-SHA256。合言葉そのものは送らない） ----
+const hexToBytes = h => new Uint8Array((h.match(/../g) || []).map(b => parseInt(b, 16)));
+const bytesToHex = b => [...b].map(x => x.toString(16).padStart(2, "0")).join("");
+let signKey = null, signKeyHex = "";
+async function signed(obj) {
+  const body = JSON.stringify({ ...obj, ts: Math.floor(Date.now() / 1000) });
+  const k = localStorage.getItem(LS + "key") || "";
+  if (!/^[0-9a-f]{64}$/.test(k)) return body;            // 合言葉なし → 署名なし（ボードが受け付けない設定なら断られる）
+  if (k !== signKeyHex) {
+    signKey = await crypto.subtle.importKey("raw", hexToBytes(k), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+    signKeyHex = k;
+  }
+  const sig = new Uint8Array(await crypto.subtle.sign("HMAC", signKey, new TextEncoder().encode(body)));
+  return bytesToHex(sig) + " " + body;
+}
 function send(cmd, extra) {
   if (!who()) { toast("リモコンの画面で先に名前を入れてください"); return false; }
   if (!client || !client.connected) { toast("つながっていません"); return false; }
-  client.publish(base + "/set", JSON.stringify({ cmd, by: who(), pw: pw(), ...extra }), { qos: 1 });
+  const c = client;
+  signed({ cmd, by: who(), pw: pw(), ...extra }).then(m => c.publish(base + "/set", m, { qos: 1 })).catch(e => toast("送れませんでした：" + e.message));
   return true;
 }
 function setConn() {
@@ -122,6 +144,26 @@ function render() {
     </div>`;
   }).join("");
 }
+function renderCaps() {
+  if (document.activeElement && $("caps").contains(document.activeElement) && document.activeElement.tagName === "SELECT") { renderCaps._later = true; return; }
+  const devs = [...sons].sort((a, b) => a.name.localeCompare(b.name, "ja"));
+  if (!devs.length) { $("caps").innerHTML = '<div class="sub">機器の一覧を待っています…</div>'; return; }
+  const hOpts = [[0, "しない"], ...Array.from({ length: 12 }, (_, i) => [i + 1, (i + 1) + "時間"])];
+  $("caps").innerHTML = devs.map(d => {
+    const c = caps.find(x => x.mac === d.mac), h = c ? c.h : 0;
+    return `<div class="row" style="margin-top:8px"><span style="flex:1;min-width:120px">${esc(d.name || d.mac)}</span>
+      <select data-mac="${esc(d.mac)}"${pw() ? "" : " disabled"} style="flex:0 0 130px">${opts(hOpts, h)}</select></div>`;
+  }).join("");
+}
+$("caps").addEventListener("change", ev => {
+  const sel = ev.target, mac = sel.dataset.mac;
+  if (!mac) return;
+  const h = Number(sel.value);
+  if (send("CAP_SET", { mac, h })) toast(`${devName(mac)}：${h ? h + "時間で自動OFF" : "自動OFFしない"}を送りました`);
+  else renderCaps();
+  sel.blur();
+});
+$("caps").addEventListener("focusout", () => setTimeout(() => { if (renderCaps._later) { renderCaps._later = false; renderCaps(); } }, 0));
 function cardVal(card) {
   const q = k => card.querySelector(`[data-k=${k}]`);
   const v = { i: Number(card.dataset.i), en: q("en").checked ? 1 : 0, mac: q("mac").value, f: q("f").value,
@@ -174,7 +216,9 @@ $("add").onclick = () => {
 };
 
 const RES = { "bad password": "パスワードが違います（接続設定を確かめてください）", "no password set": "ボードにパスワードが設定されていません",
-  "bad value": "設定の値がおかしいです", "bad index": "番号がおかしいです" };
+  "bad value": "設定の値がおかしいです", "bad index": "番号がおかしいです", "full": "いっぱいです",
+  "rejected: unsigned": "この端末は未登録です（セットアップのQRを読み直してください）", "rejected: unknown user": "この端末は未登録です（セットアップのQRを読み直してください）",
+  "rejected: bad signature": "合言葉が違います", "rejected: stale": "スマホの時計がずれています", "rejected: no clock": "ボードの時刻が分かりません" };
 function connect() {
   base = cfg("base");
   if (!base) { toast("リモコンの接続設定でベース名を入れてください"); setConn(); return; }
@@ -188,23 +232,27 @@ function connect() {
     const sub = topic.slice(base.length + 1), txt = buf.toString();
     try {
       if (sub === "status") { online = txt === "online"; setConn(); }
-      else if (sub === "sonoff") { sons = JSON.parse(txt).list || []; render(); }
+      else if (sub === "sonoff") { sons = JSON.parse(txt).list || []; render(); renderCaps(); }
       else if (sub === "prog") {
-        const j = JSON.parse(txt); progs = j.list || []; boardHasPw = !!j.pw;
+        const j = JSON.parse(txt); progs = j.list || []; caps = j.caps || []; boardHasPw = !!j.pw;
+        renderCaps();
         const same = (a, b) => ["mac", "en", "f", "d", "t", "h"].every(k => String(a[k]) === String(b[k]));
         for (const i of Object.keys(drafts)) { const g = progs.find(x => x.i == i); if (g && same(g, drafts[i])) delete drafts[i]; }
         render();
       }
       else if (sub === "log") {
         const e = JSON.parse(txt);
-        if (/^PROG_/.test(e.cmd) && e.by === who()) toast(e.result === "ok" ? "ボードに保存しました" : (RES[e.result] || e.result));
+        if (/^(PROG_|CAP_SET)/.test(e.cmd) && (e.by === who() || e.by === `不審(${who()})`)) {
+          toast(e.result === "ok" ? "ボードに保存しました" : (RES[e.result] || e.result));
+          if (e.result !== "ok") renderCaps();   // 失敗したらボードの値に戻す
+        }
       }
     } catch (e) { console.warn(sub, e); }
   });
 }
 $("noPw").classList.toggle("hide", !!pw());
 $("add").disabled = !pw();
-render(); setConn(); connect();
+render(); renderCaps(); setConn(); connect();
 </script>
 </body>
 </html>
