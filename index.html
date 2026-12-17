@@ -363,8 +363,8 @@ function renderIce() {
 }
 function renderSes() {
   if (!ses) return;
-  if (ses.busy) { $("sesState").textContent = ses.cmd === "lock" ? "施錠中…" : "解錠中…"; }
-  else $("sesState").textContent = ses.known ? (ses.locked ? "施錠" : "解錠") : "?";
+  if (ses.busy) { $("sesState").textContent = ses.cmd === "lock" ? "倉庫施錠中…" : "倉庫解錠中…"; }
+  else $("sesState").textContent = ses.known ? (ses.locked ? "倉庫施錠" : "倉庫解錠") : "?";
   const r = ses.result && ses.result !== "-" && ses.result !== "ok" && ses.result !== "sending" ? `前回：${ses.result}` : "";
   $("sesSub").textContent = [`電池 ${ses.battery}%`, ses.responsive ? "" : "応答なし", r].filter(Boolean).join(" / ");
 }
