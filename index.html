@@ -18,6 +18,7 @@
   .card{background:var(--card);border-radius:14px;padding:14px}
   .card h2{font-size:15px;margin:0 0 10px;color:var(--sub);font-weight:600}
   .big{font-size:30px;font-weight:700}
+  .lockic{width:30px;height:36px;vertical-align:-6px;margin-left:6px}
   .row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
   .sub{color:var(--sub);font-size:14px}
   button{font:inherit;border:0;border-radius:10px;padding:14px 16px;background:#334155;color:var(--text);flex:1;min-width:120px;cursor:pointer}
@@ -112,14 +113,14 @@
   <section class="card">
     <h2>セサミ</h2>
     <div class="row" style="justify-content:space-between">
-      <span class="big" id="sesState">-</span>
+      <span class="big" id="sesState" style="cursor:pointer" title="タップで聞き直す">-</span>
       <span class="sub" id="sesSub"></span>
     </div>
     <div class="row" style="margin-top:12px">
       <button id="sesLock">施錠</button>
       <button id="sesUnlock">解錠</button>
     </div>
-    <div class="sub" style="margin-top:6px">押してから10秒ほどかかります。解錠は2回押しで確定。</div>
+    <div class="sub" style="margin-top:6px">押してから10秒ほどかかります。解錠は2回押しで確定。鍵の表示をタップすると今の状態を聞き直します（手で回したとき用）。</div>
   </section>
 
   <section class="card">
@@ -361,10 +362,27 @@ function renderIce() {
     $("timerNow").textContent = "タイマーなし";
   }
 }
+// 南京錠のアイコン（自作）：施錠＝閉じた赤、解錠＝つるが大きく上がって外れた緑
+function lockIcon(locked) {
+  const c = locked ? "var(--danger)" : "var(--on)";
+  const shackle = locked ? "M8 12V8a4 4 0 0 1 8 0v4" : "M16 12V5a4 4 0 0 0-8 0v2";
+  return `<svg class="lockic" viewBox="2 -1 20 25" aria-hidden="true"><path d="${shackle}" fill="none" stroke="${c}" stroke-width="2.4" stroke-linecap="round"/>` +
+    `<rect x="4" y="12" width="16" height="11" rx="2.5" fill="${c}"/><circle cx="12" cy="17.5" r="1.8" fill="var(--card)"/></svg>`;
+}
+// セサミの今の状態をボードに聞き直してもらう（開いたとき・アプリに戻ったとき・鍵の表示をタップしたとき）
+function askSesame(manual) {
+  if (!client || !client.connected || !who()) return;
+  const c = client;
+  signed({ cmd: "SESAME", by: who() }).then(m => c.publish(base + "/set", m, { qos: 1 })).catch(() => {});
+  if (manual) toast("鍵の状態を聞き直しています（10秒ほど）");
+}
+document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") askSesame(); });
+$("sesState").onclick = () => askSesame(true);
 function renderSes() {
   if (!ses) return;
   if (ses.busy) { $("sesState").textContent = ses.cmd === "lock" ? "倉庫施錠中…" : "倉庫解錠中…"; }
-  else $("sesState").textContent = ses.known ? (ses.locked ? "倉庫施錠" : "倉庫解錠") : "?";
+  else if (!ses.known) $("sesState").textContent = "?";
+  else $("sesState").innerHTML = (ses.locked ? "倉庫施錠" : "倉庫解錠") + lockIcon(ses.locked);
   const r = ses.result && ses.result !== "-" && ses.result !== "ok" && ses.result !== "sending" ? `前回：${ses.result}` : "";
   $("sesSub").textContent = [`電池 ${ses.battery}%`, ses.responsive ? "" : "応答なし", r].filter(Boolean).join(" / ");
 }
@@ -493,7 +511,7 @@ function connect() {
     clientId: "remote-" + Math.random().toString(16).slice(2, 10) };
   if (cfg("user")) { opts.username = cfg("user"); opts.password = cfg("pass"); }
   client = mqtt.connect(cfg("url"), opts);
-  client.on("connect", () => { client.subscribe(base + "/#", { qos: 1 }); setConn(); });
+  client.on("connect", () => { client.subscribe(base + "/#", { qos: 1 }); setConn(); askSesame(); });
   client.on("close", setConn);
   client.on("offline", setConn);
   client.on("error", e => toast("接続エラー：" + e.message));
