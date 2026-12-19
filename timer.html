@@ -62,8 +62,10 @@
 "use strict";
 const $ = id => document.getElementById(id);
 const LS = "iceRemote.";
-const DEFAULTS = { url: "wss://test.mosquitto.org:8081", user: "", pass: "", base: "" };
-const cfg = k => localStorage.getItem(LS + k) ?? DEFAULTS[k];
+const DEFAULTS = { url: "wss://broker.emqx.io:8084/mqtt", user: "", pass: "", base: "" };
+// 2026-12-19 中継サーバーを test.mosquitto.org から broker.emqx.io に移した。古い設定（QRや保存値）は読み替える
+const migrateUrl = v => /test\.mosquitto\.org/.test(v || "") ? DEFAULTS.url : v;
+const cfg = k => { const v = localStorage.getItem(LS + k) ?? DEFAULTS[k]; return k === "url" ? migrateUrl(v) : v; };
 const pw = () => localStorage.getItem(LS + "progpw") || "";
 const who = () => localStorage.getItem(LS + "name") || "";
 const WD = ["日", "月", "火", "水", "木", "金", "土"];

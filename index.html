@@ -157,7 +157,9 @@
 "use strict";
 const $ = id => document.getElementById(id);
 const LS = "iceRemote.";
-const DEFAULTS = { url: "wss://test.mosquitto.org:8081", user: "", pass: "", base: "" };
+const DEFAULTS = { url: "wss://broker.emqx.io:8084/mqtt", user: "", pass: "", base: "" };
+// 2026-12-19 中継サーバーを test.mosquitto.org から broker.emqx.io に移した。古い設定（QRや保存値）は読み替える
+const migrateUrl = v => /test\.mosquitto\.org/.test(v || "") ? DEFAULTS.url : v;
 
 // 初回はURLの # で設定を受け取れる（例 #base=xxx&url=wss://...&user=..&pass=..&name=..&key=..）
 // name と key（その人の合言葉）はセットで渡す。key がある端末は名前を変えられない（署名が合わなくなるため）
@@ -167,7 +169,7 @@ const DEFAULTS = { url: "wss://test.mosquitto.org:8081", user: "", pass: "", bas
   for (const k of ["url", "user", "pass", "base", "name", "key"]) if (p.has(k)) localStorage.setItem(LS + k, p.get(k));
   history.replaceState(null, "", location.pathname + location.search);
 })();
-const cfg = k => localStorage.getItem(LS + k) ?? DEFAULTS[k];
+const cfg = k => { const v = localStorage.getItem(LS + k) ?? DEFAULTS[k]; return k === "url" ? migrateUrl(v) : v; };
 
 let client = null, base = "", online = false;
 let ice = null, ses = null, info = null, sons = [];
