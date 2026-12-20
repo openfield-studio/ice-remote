@@ -157,9 +157,9 @@
 "use strict";
 const $ = id => document.getElementById(id);
 const LS = "iceRemote.";
-const DEFAULTS = { url: "wss://broker.emqx.io:8084/mqtt", user: "", pass: "", base: "" };
-// 2026-12-19 中継サーバーを test.mosquitto.org から broker.emqx.io に移した。古い設定（QRや保存値）は読み替える
-const migrateUrl = v => /test\.mosquitto\.org/.test(v || "") ? DEFAULTS.url : v;
+const DEFAULTS = { url: "wss://broker.hivemq.com:8884/mqtt", user: "", pass: "", base: "" };
+// 中継サーバーの移行：2026-12-19 test.mosquitto.org→broker.emqx.io、2026-12-20 broker.hivemq.com（EMQX公開はretainなし）。古い設定（QRや保存値）は読み替える
+const migrateUrl = v => /test\.mosquitto\.org|broker\.emqx\.io/.test(v || "") ? DEFAULTS.url : v;
 
 // 初回はURLの # で設定を受け取れる（例 #base=xxx&url=wss://...&user=..&pass=..&name=..&key=..）
 // name と key（その人の合言葉）はセットで渡す。key がある端末は名前を変えられない（署名が合わなくなるため）
