@@ -63,6 +63,10 @@
   .grp.ses{--g:#f59e0b}
   .grp.son{--g:#4ade80}
   .grp .card h2{color:var(--text)}
+  .place{background:#0b1220;border-radius:12px;padding:4px 12px 10px;border-left:5px solid #4ade80}
+  .place+.place{margin-top:12px}
+  .place>.ph{font-size:16px;font-weight:800;color:#4ade80;padding:8px 0 6px;border-bottom:1px solid var(--line);margin-bottom:8px}
+  .place .dev:nth-child(2){border-top:0;padding-top:0}
   #jump{display:flex;gap:6px;padding:8px 12px;position:sticky;top:50px;background:var(--bg);z-index:2;border-bottom:1px solid var(--line)}
   #jump a{flex:1;text-align:center;text-decoration:none;font-size:14px;font-weight:700;padding:8px 4px;border-radius:10px;color:#06121f}
 </style>
@@ -467,13 +471,23 @@ function leftJa(until) {
 }
 function sonSend(mac, tas) { return send("SONOFF", { mac, tas }); }
 function sonSorted() { return [...sons].sort((a, b) => a.name.localeCompare(b.name, "ja")); }
+// 場所ごとに区切る（名前の頭で判定。どれにも当たらないものは「その他」）
+const PLACES = ["炊事場", "事務所", "倉庫"];
+const placeOf = d => PLACES.find(p => (d.name || "").startsWith(p)) || "その他";
 function renderSon() {
   const el = $("sonList");
   if (!sons.length) { el.className = "sub"; el.textContent = "見つかっていません（Sonoffがボードにつながると出ます）"; return; }
   // 入力中のところは作り直さない
   if (el.contains(document.activeElement) && /INPUT|SELECT/.test(document.activeElement.tagName)) { renderSon._later = true; return; }
   el.className = "";
-  el.innerHTML = sonSorted().map(d => {
+  const list = sonSorted();
+  el.innerHTML = [...PLACES, "その他"].map(pl => {
+    const ds = list.filter(d => placeOf(d) === pl);
+    return ds.length ? `<div class="place"><div class="ph">${pl}</div>${ds.map(devHtml).join("")}</div>` : "";
+  }).join("");
+}
+function devHtml(d) {
+  {
     const st = !d.online ? '<span class="st na">応答なし</span>'
       : `<span class="st${d.on ? " on" : ""}">${d.on ? "ON" : "OFF"}</span>`;
     return `<div class="dev${d.online ? "" : " off-line"}" data-mac="${d.mac}">
@@ -494,7 +508,7 @@ function renderSon() {
         </div>
       </details>
     </div>`;
-  }).join("");
+  }
 }
 $("sonList").addEventListener("click", ev => {
   const dev = ev.target.closest(".dev");
