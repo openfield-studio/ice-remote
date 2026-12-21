@@ -24,7 +24,8 @@
   button{font:inherit;border:0;border-radius:10px;padding:12px 14px;background:#334155;color:var(--text);flex:1;min-width:100px;cursor:pointer}
   button.primary{background:var(--accent);color:#04202e;font-weight:700}
   button.danger{background:var(--danger);color:#fff}
-  button.armed{outline:3px solid var(--warn)}
+  button.armed{outline:3px solid var(--warn);background:var(--warn)!important;color:#2a1a00!important;font-weight:700;animation:armedBlink .8s ease-in-out infinite}
+  @keyframes armedBlink{50%{opacity:.6}}
   select,input{font:inherit;background:#0b1220;color:var(--text);border:1px solid var(--line);border-radius:8px;padding:10px}
   label{display:flex;flex-direction:column;gap:4px;font-size:14px;color:var(--sub);flex:1;min-width:110px}
   .chk{flex-direction:row;align-items:center;gap:10px;color:var(--text);font-weight:700;font-size:16px;flex:0 0 auto;min-width:auto}
@@ -201,7 +202,7 @@ $("list").addEventListener("click", ev => {
     const b = ev.target;
     if (!b.classList.contains("armed")) {
       b.classList.add("armed"); b.textContent = "もう一度押すと削除";
-      setTimeout(() => { b.classList.remove("armed"); b.textContent = "削除"; }, 4000);
+      setTimeout(() => { b.classList.remove("armed"); b.textContent = "削除"; }, 7000);
       return;
     }
     if (send("PROG_DEL", { i: v.i })) { delete drafts[v.i]; toast("削除を送りました"); }

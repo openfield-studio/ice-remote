@@ -24,7 +24,8 @@
   button{font:inherit;border:0;border-radius:10px;padding:14px 16px;background:#334155;color:var(--text);flex:1;min-width:120px;cursor:pointer}
   button.primary{background:var(--accent);color:#04202e;font-weight:700}
   button.danger{background:var(--danger);color:#fff;font-weight:700}
-  button.armed{outline:3px solid var(--warn)}
+  button.armed{outline:3px solid var(--warn);background:var(--warn)!important;color:#2a1a00!important;font-weight:700;animation:armedBlink .8s ease-in-out infinite}
+  @keyframes armedBlink{50%{opacity:.6}}
   button:disabled{opacity:.45}
   select,input{font:inherit;background:#0b1220;color:var(--text);border:1px solid var(--line);border-radius:8px;padding:10px}
   label{display:flex;flex-direction:column;gap:4px;font-size:14px;color:var(--sub);flex:1;min-width:130px}
@@ -237,7 +238,7 @@ function twoStep(btn, label, fn) {
       btn.classList.remove("armed"); btn.textContent = label; clearTimeout(btn._h); fn();
     } else {
       btn.classList.add("armed"); btn.textContent = "もう一度押すと" + label;
-      btn._h = setTimeout(() => { btn.classList.remove("armed"); btn.textContent = label; }, 4000);
+      btn._h = setTimeout(() => { btn.classList.remove("armed"); btn.textContent = label; }, 7000);
     }
   };
 }
