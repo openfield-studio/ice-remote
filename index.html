@@ -79,7 +79,7 @@
 <nav id="jump">
   <a href="#gIce" style="background:#38bdf8">製氷機</a>
   <a href="#gSes" style="background:#f59e0b">セサミ</a>
-  <a href="#gSon" style="background:#4ade80">電灯・換気扇</a>
+  <a href="#gSon" style="background:#4ade80">ライト・換気扇</a>
 </nav>
 <main>
   <section class="card" id="whoCard">
@@ -151,7 +151,7 @@
   </div>
 
   <div class="grp son" id="gSon">
-  <div class="gh"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-3.5 10.9c.6.5 1 1.2 1 2.1h5c0-.9.4-1.6 1-2.1A6 6 0 0 0 12 3z"/></svg>電灯・換気扇</div>
+  <div class="gh"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-3.5 10.9c.6.5 1 1.2 1 2.1h5c0-.9.4-1.6 1-2.1A6 6 0 0 0 12 3z"/></svg>ライト・換気扇</div>
   <section class="card">
     <div id="sonList" class="sub">まだ情報がありません（ボードがつながると出ます）</div>
     <div class="row hide" id="progLinkRow" style="margin-top:12px"><a href="timer.html" style="flex:1;text-decoration:none">
@@ -541,7 +541,7 @@ $("sonList").addEventListener("toggle", ev => {
   if (dev && ev.target.tagName === "DETAILS") sonOpen[dev.dataset.mac] = ev.target.open;
 }, true);
 $("sonList").addEventListener("focusout", () => setTimeout(() => { if (renderSon._later) { renderSon._later = false; renderSon(); } }, 0));
-function onSonResp(r) { if (r.st !== 200) toast("電灯・換気扇：応答がありません"); }
+function onSonResp(r) { if (r.st !== 200) toast("ライト・換気扇：応答がありません"); }
 
 // ---- 接続 ----
 function connect() {
