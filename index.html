@@ -78,7 +78,6 @@
 </header>
 <nav id="jump">
   <a href="#gIce" style="background:#38bdf8">製氷機</a>
-  <a href="#gSes" style="background:#f59e0b">セサミ</a>
   <a href="#gSon" style="background:#4ade80">ライト・換気扇</a>
 </nav>
 <main>
@@ -132,21 +131,6 @@
       <button id="tCancel">取り消し</button>
     </div>
     <div class="sub" style="margin-top:8px" id="estNote"></div>
-  </section>
-  </div>
-
-  <div class="grp ses" id="gSes">
-  <div class="gh"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>セサミ（鍵）</div>
-  <section class="card">
-    <div class="row" style="justify-content:space-between">
-      <span class="big" id="sesState" style="cursor:pointer" title="タップで聞き直す">-</span>
-      <span class="sub" id="sesSub"></span>
-    </div>
-    <div class="row" style="margin-top:12px">
-      <button id="sesLock">施錠</button>
-      <button id="sesUnlock">解錠</button>
-    </div>
-    <div class="sub" style="margin-top:6px">押してから10秒ほどかかります。解錠は2回押しで確定。鍵の表示をタップすると今の状態を聞き直します（手で回したとき用）。</div>
   </section>
   </div>
 
@@ -274,8 +258,6 @@ function twoStep(btn, label, fn) {
 twoStep($("iceOn"), "すぐ起動", () => { if (send("ICE_ON")) toast("起動を送りました"); });
 twoStep($("icePress"), "製氷ボタン", () => { if (send("ICE_PRESS")) toast("製氷ボタンを送りました"); });
 twoStep($("iceStop"), "停止", () => { if (send("ICE_STOP")) toast("停止を送りました（20分後に電源OFF）"); });
-$("sesLock").onclick = () => { if (send("LOCK")) toast("施錠を送りました（10秒ほど）"); };
-twoStep($("sesUnlock"), "解錠", () => { if (send("UNLOCK")) toast("解錠を送りました（10秒ほど）"); });
 
 // ---- タイマー ----
 const WD = ["日", "月", "火", "水", "木", "金", "土"];
@@ -399,23 +381,6 @@ function lockIcon(locked) {
   const shackle = locked ? "M8 12V8a4 4 0 0 1 8 0v4" : "M16 12V5a4 4 0 0 0-8 0v2";
   return `<svg class="lockic" viewBox="2 -1 20 25" aria-hidden="true"><path d="${shackle}" fill="none" stroke="${c}" stroke-width="2.4" stroke-linecap="round"/>` +
     `<rect x="4" y="12" width="16" height="11" rx="2.5" fill="${c}"/><circle cx="12" cy="17.5" r="1.8" fill="var(--card)"/></svg>`;
-}
-// セサミの今の状態をボードに聞き直してもらう（開いたとき・アプリに戻ったとき・鍵の表示をタップしたとき）
-function askSesame(manual) {
-  if (!client || !client.connected || !who()) return;
-  const c = client;
-  signed({ cmd: "SESAME", by: who() }).then(m => c.publish(base + "/set", m, { qos: 1 })).catch(() => {});
-  if (manual) toast("鍵の状態を聞き直しています（10秒ほど）");
-}
-document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") askSesame(); });
-$("sesState").onclick = () => askSesame(true);
-function renderSes() {
-  if (!ses) return;
-  if (ses.busy) { $("sesState").textContent = ses.cmd === "lock" ? "倉庫施錠中…" : "倉庫解錠中…"; }
-  else if (!ses.known) $("sesState").textContent = "?";
-  else $("sesState").innerHTML = (ses.locked ? "倉庫施錠" : "倉庫解錠") + lockIcon(ses.locked);
-  const r = ses.result && ses.result !== "-" && ses.result !== "ok" && ses.result !== "sending" ? `前回：${ses.result}` : "";
-  $("sesSub").textContent = [`電池 ${ses.battery}%`, ses.responsive ? "" : "応答なし", r].filter(Boolean).join(" / ");
 }
 function esc(s) { return String(s ?? "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c])); }
 const CMD_JA = { ON: "リレーON", OFF: "リレーOFF", ICE_STOP: "製氷 停止", "ICE_STOP(取りに行く時刻)": "製氷 停止（取りに行く時刻）", LOCK: "施錠", UNLOCK: "解錠", lock: "施錠", unlock: "解錠",
@@ -552,7 +517,7 @@ function connect() {
     clientId: "remote-" + Math.random().toString(16).slice(2, 10) };
   if (cfg("user")) { opts.username = cfg("user"); opts.password = cfg("pass"); }
   client = mqtt.connect(cfg("url"), opts);
-  client.on("connect", () => { client.subscribe(base + "/#", { qos: 1 }); setConn(); askSesame(); });
+  client.on("connect", () => { client.subscribe(base + "/#", { qos: 1 }); setConn(); });
   client.on("close", setConn);
   client.on("offline", setConn);
   client.on("error", e => toast("接続エラー：" + e.message));
@@ -561,7 +526,6 @@ function connect() {
     try {
       if (sub === "status") { online = txt === "online"; setConn(); }
       else if (sub === "ice") { ice = JSON.parse(txt); renderIce(); }
-      else if (sub === "sesame") { ses = JSON.parse(txt); renderSes(); }
       else if (sub === "history") renderHist(JSON.parse(txt));
       else if (sub === "sonoff") { sons = JSON.parse(txt).list || []; renderSon(); }
       else if (sub === "sonoff_resp") onSonResp(JSON.parse(txt));
