@@ -62,6 +62,7 @@
   .grp.ice{--g:#38bdf8}
   .grp.ses{--g:#f59e0b}
   .grp.son{--g:#4ade80}
+  .grp.door{--g:#a78bfa}
   .grp .card h2{color:var(--text)}
   .place{background:#0b1220;border-radius:12px;padding:4px 10px 10px;border-left:5px solid #4ade80}
   .place+.place{margin-top:12px}
@@ -79,6 +80,7 @@
 <nav id="jump">
   <a href="#gIce" style="background:#38bdf8">製氷機</a>
   <a href="#gSon" style="background:#4ade80">ライト・換気扇</a>
+  <a href="#gDoor" style="background:#a78bfa">ドア・灯</a>
 </nav>
 <main>
   <section class="card" id="whoCard">
@@ -140,6 +142,19 @@
     <div id="sonList" class="sub">まだ情報がありません（ボードがつながると出ます）</div>
     <div class="row hide" id="progLinkRow" style="margin-top:12px"><a href="timer.html" style="flex:1;text-decoration:none">
       <button style="width:100%">プログラムタイマー</button></a></div>
+  </section>
+  </div>
+
+  <div class="grp door" id="gDoor">
+  <div class="gh"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M4 21h16M6 21V4a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v17M14 12h.01"/></svg>炊事場ドア・投光器</div>
+  <section class="card">
+    <div class="row" style="margin-top:4px">
+      <button class="primary" id="doorOpen" style="width:100%">炊事場ドアを開ける</button>
+    </div>
+    <div class="row" style="margin-top:6px">
+      <button id="lightToggle" style="width:100%">屋外投光器 入/切</button>
+    </div>
+    <div class="sub" style="margin-top:6px">どちらも2回押しで確定。ドアは約5秒ひらく信号、投光器は入/切の切り替え。製氷機のそばのユニットから送ります。</div>
   </section>
   </div>
 
@@ -258,6 +273,8 @@ function twoStep(btn, label, fn) {
 twoStep($("iceOn"), "すぐ起動", () => { if (send("ICE_ON")) toast("起動を送りました"); });
 twoStep($("icePress"), "製氷ボタン", () => { if (send("ICE_PRESS")) toast("製氷ボタンを送りました"); });
 twoStep($("iceStop"), "停止", () => { if (send("ICE_STOP")) toast("停止を送りました（20分後に電源OFF）"); });
+twoStep($("doorOpen"), "炊事場ドアを開ける", () => { if (send("DOOR")) toast("ドアを開ける信号を送りました"); });
+twoStep($("lightToggle"), "屋外投光器 入/切", () => { if (send("LIGHT")) toast("投光器の信号を送りました"); });
 
 // ---- タイマー ----
 const WD = ["日", "月", "火", "水", "木", "金", "土"];
@@ -384,7 +401,7 @@ function lockIcon(locked) {
 }
 function esc(s) { return String(s ?? "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c])); }
 const CMD_JA = { ON: "リレーON", OFF: "リレーOFF", ICE_STOP: "製氷 停止", "ICE_STOP(取りに行く時刻)": "製氷 停止（取りに行く時刻）", LOCK: "施錠", UNLOCK: "解錠", lock: "施錠", unlock: "解錠",
-  TIMER_CANCEL: "タイマー取り消し", ICE_ON: "製氷 起動", ICE_PRESS: "製氷ボタン" };
+  TIMER_CANCEL: "タイマー取り消し", ICE_ON: "製氷 起動", ICE_PRESS: "製氷ボタン", DOOR: "炊事場ドア", LIGHT: "屋外投光器" };
 function cmdJa(c) {
   if (CMD_JA[c]) return CMD_JA[c];
   let r;
